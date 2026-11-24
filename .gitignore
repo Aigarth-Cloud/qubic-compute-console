@@ -1,0 +1,32 @@
+# dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# next.js
+.next/
+.next-*/
+out/
+build/
+next-env.d.ts
+*.tsbuildinfo
+
+# local state - contains the encrypted Clore token and the SSH private key
+.data/
+
+# testing
+coverage/
+
+# misc
+.DS_Store
+Thumbs.db
+*.pem
+*.log
+npm-debug.log*
+.env
+.env.local
+.env*.local
+
+# editors
+.vscode/
+.idea/

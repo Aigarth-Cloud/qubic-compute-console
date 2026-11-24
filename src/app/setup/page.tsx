@@ -1,0 +1,144 @@
+'use client';
+
+import { useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+
+import { Button, Callout, Field, Panel, Spinner, TextInput } from '@/components/ui';
+import { PageHeader } from '@/components/console/PageHeader';
+import { Icon } from '@/components/icons';
+import { ApiRequestError, apiFetch } from '@/lib/client/api';
+
+interface SetupStatus {
+  configured: boolean;
+  hasApiKey: boolean;
+  hasWallet: boolean;
+  wallet?: string;
+  apiKeyFingerprint?: string;
+  workerAliasPrefix: string;
+  miningMode?: 'cpu' | 'cpu-gpu';
+  autoDeployMiner: boolean;
+}
+
+type Step = 0 | 1 | 2 | 3 | 4;
+
+const STEPS = [
+  { label: 'Welcome', icon: 'home' as const },
+  { label: 'Clore access', icon: 'shield' as const },
+  { label: 'Payout wallet', icon: 'wallet' as const },
+  { label: 'Mining setup', icon: 'cpu' as const },
+  { label: 'Launch centre', icon: 'check' as const },
+];
+
+const WALLET_HINT = 'Your public Qubic address. Mining payouts are sent here, so it must match the wallet you use to check your balance.';
+
+export default function SetupPage() {
+  const router = useRouter();
+  const [status, setStatus] = useState<SetupStatus | null>(null);
+  const [step, setStep] = useState<Step>(0);
+  const [apiKey, setApiKey] = useState('');
+  const [wallet, setWallet] = useState('');
+  const [aliasPrefix, setAliasPrefix] = useState('qrc');
+  const [miningMode, setMiningMode] = useState<'cpu' | 'cpu-gpu'>('cpu');
+  const [autoDeploy, setAutoDeploy] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [issues, setIssues] = useState<Array<{ path: string; message: string }>>([]);
+  const [success, setSuccess] = useState<string | null>(null);
+
+  useEffect(() => {
+    apiFetch<SetupStatus>('/api/setup')
+      .then((data) => {
+        setStatus(data);
+        if (data.wallet) setWallet(data.wallet);
+        if (data.workerAliasPrefix) setAliasPrefix(data.workerAliasPrefix);
+        if (data.miningMode) setMiningMode(data.miningMode);
+        setAutoDeploy(data.autoDeployMiner);
+      })
+      .catch((caught) => setError((caught as Error).message));
+  }, []);
+
+  const walletLooksValid = /^[A-Z0-9]{46,70}$/.test(wallet.trim());
+  const hasToken = apiKey.trim().length >= 8;
+  const canContinue = useMemo(() => {
+    if (step === 1) return hasToken;
+    if (step === 2) return walletLooksValid;
+    if (step === 3) return aliasPrefix.trim().length >= 2;
+    return true;
+  }, [aliasPrefix, hasToken, step, walletLooksValid]);
+
+  function next() { setError(null); setIssues([]); setStep((current) => Math.min(4, current + 1) as Step); }
+  function back() { setError(null); setIssues([]); setStep((current) => Math.max(0, current - 1) as Step); }
+
+  async function launch() {
+    setSaving(true); setError(null); setIssues([]); setSuccess(null);
+    try {
+      const result = await apiFetch<{ ok: boolean; error?: string; message?: string }>('/api/setup', {
+        method: 'POST',
+        json: { cloreApiKey: apiKey, qubicWallet: wallet, workerAliasPrefix: aliasPrefix },
+      });
+      if (!result.ok) { setError(result.error ?? 'Clore did not accept that token.'); setStep(1); return; }
+      await apiFetch('/api/settings', { method: 'PATCH', json: { miningMode, autoDeployMiner: autoDeploy, workerAliasPrefix: aliasPrefix } });
+      setSuccess(result.message ?? 'Your control centre is ready.');
+      setApiKey('');
+      setTimeout(() => router.push('/'), 900);
+    } catch (caught) {
+      const apiError = caught as ApiRequestError;
+      setError(apiError.message); setIssues(apiError.issues ?? []);
+    } finally { setSaving(false); }
+  }
+
+  return (
+    <div className="mx-auto max-w-4xl">
+      <PageHeader title="Set up your mining control centre" subtitle="A short guided setup gets your wallet, compute access, and miner defaults ready. You stay in control of every rental and spend." />
+      <div className="mb-6 grid grid-cols-5 gap-1.5 sm:gap-3" aria-label="Setup progress">
+        {STEPS.map((item, index) => {
+          const active = index === step; const complete = index < step;
+          return <div key={item.label} className="min-w-0"><div className={`h-1 rounded-full ${complete || active ? 'bg-accent-500' : 'bg-ink-800'}`} /><div className={`mt-2 flex items-center gap-1.5 ${active ? 'text-accent-300' : 'text-ink-500'}`}><Icon name={complete ? 'check' : item.icon} size={13} /><span className="hidden truncate text-[11px] font-medium sm:block">{item.label}</span></div></div>;
+        })}
+      </div>
+      {status?.configured ? <Callout tone="info" title="This control centre is already configured">You can refresh the Clore token or update the defaults here. Your existing rentals and worker history will be kept.</Callout> : null}
+      <div className="mt-4">
+        {step === 0 ? <WelcomeStep onNext={next} /> : null}
+        {step === 1 ? <CredentialsStep apiKey={apiKey} setApiKey={setApiKey} hasApiKey={Boolean(status?.hasApiKey)} fingerprint={status?.apiKeyFingerprint} /> : null}
+        {step === 2 ? <WalletStep wallet={wallet} setWallet={setWallet} valid={walletLooksValid} /> : null}
+        {step === 3 ? <MiningStep aliasPrefix={aliasPrefix} setAliasPrefix={setAliasPrefix} miningMode={miningMode} setMiningMode={setMiningMode} autoDeploy={autoDeploy} setAutoDeploy={setAutoDeploy} /> : null}
+        {step === 4 ? <ReviewStep wallet={wallet} aliasPrefix={aliasPrefix} miningMode={miningMode} autoDeploy={autoDeploy} /> : null}
+      </div>
+      {error ? <div className="mt-4"><Callout tone="danger" title="Could not finish setup"><p>{error}</p>{issues.length > 0 ? <ul className="mt-2 list-disc space-y-1 pl-5">{issues.map((issue) => <li key={issue.path}>{issue.path}: {issue.message}</li>)}</ul> : null}</Callout></div> : null}
+      {success ? <div className="mt-4"><Callout tone="success" title="Control centre ready">{success} Opening the dashboard...</Callout></div> : null}
+      <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2">
+          {step > 0 ? <Button variant="secondary" onClick={back} disabled={saving}><Icon name="chevron-right" size={14} className="rotate-180" /> Back</Button> : null}
+          {step > 0 && step < 4 ? <Button onClick={next} disabled={!canContinue}>Continue <Icon name="chevron-right" size={14} /></Button> : null}
+          {step === 4 ? <Button onClick={launch} disabled={saving}>{saving ? <><Spinner /> Checking and saving...</> : <><Icon name="check" size={15} /> Launch control centre</>}</Button> : null}
+        </div>
+        <Link href="/marketplace" className="text-[13px] text-ink-400 underline decoration-ink-600 underline-offset-4 hover:text-ink-200">Browse machines first</Link>
+      </div>
+    </div>
+  );
+}
+
+function WelcomeStep({ onNext }: { onNext: () => void }) {
+  return <Panel title="Welcome to Aigarth Cloud" eyebrow="STEP 1 OF 5" icon="home"><div className="grid gap-6 md:grid-cols-[1.2fr_0.8fr] md:items-center"><div><h2 className="text-2xl font-bold tracking-tight text-ink-50">Your compute, one clear centre.</h2><p className="mt-3 max-w-[56ch] text-[14px] leading-relaxed text-ink-400">We will connect the account that rents machines, the wallet that receives rewards, and the defaults your miners should use. This setup does not rent anything.</p><Button className="mt-5" onClick={onNext}>Begin setup <Icon name="chevron-right" size={14} /></Button></div><div className="rounded-2xl border border-accent-500/20 bg-accent-500/8 p-4"><p className="eyebrow text-accent-300">You will need</p><ul className="mt-3 space-y-3 text-[13px] text-ink-200"><li className="flex gap-2"><Icon name="shield" size={16} className="text-accent-400" /> A Clore API token</li><li className="flex gap-2"><Icon name="wallet" size={16} className="text-accent-400" /> A Qubic payout address</li><li className="flex gap-2"><Icon name="cpu" size={16} className="text-accent-400" /> A few miner preferences</li></ul></div></div></Panel>;
+}
+
+function CredentialsStep({ apiKey, setApiKey, hasApiKey, fingerprint }: { apiKey: string; setApiKey: (value: string) => void; hasApiKey: boolean; fingerprint?: string }) {
+  return <Panel title="Connect your Clore account" eyebrow="STEP 2 OF 5" icon="shield"><div className="max-w-2xl space-y-4"><p className="text-[13px] leading-relaxed text-ink-400">The token lets Core read your marketplace and manage the rentals you explicitly approve. It is encrypted on this machine and never sent to the browser after saving.</p><Field label="Clore API token" htmlFor="apiKey" hint="Create one in your Clore account API settings."><TextInput id="apiKey" type="password" autoComplete="off" spellCheck={false} placeholder="Paste your Clore API token" value={apiKey} onChange={(event) => setApiKey(event.target.value)} /></Field>{hasApiKey ? <Callout tone="info">A token is already stored ({fingerprint}). Enter a new one only if you want to replace it.</Callout> : null}</div></Panel>;
+}
+
+function WalletStep({ wallet, setWallet, valid }: { wallet: string; setWallet: (value: string) => void; valid: boolean }) {
+  return <Panel title="Choose your payout wallet" eyebrow="STEP 3 OF 5" icon="wallet"><div className="max-w-2xl space-y-4"><p className="text-[13px] leading-relaxed text-ink-400">This is the public Qubic address where your mining rewards are tracked and paid.</p><Field label="Qubic wallet address" htmlFor="wallet" hint={WALLET_HINT} error={wallet.length > 0 && !valid ? 'A Qubic address is 46-70 uppercase letters and digits.' : null}><TextInput id="wallet" spellCheck={false} placeholder="e.g. ABCD...1234" value={wallet} onChange={(event) => setWallet(event.target.value.toUpperCase())} className="font-mono text-[12px]" /></Field><Callout tone="info" title="Public address only">Never paste a seed phrase or private key here.</Callout></div></Panel>;
+}
+
+function MiningStep({ aliasPrefix, setAliasPrefix, miningMode, setMiningMode, autoDeploy, setAutoDeploy }: { aliasPrefix: string; setAliasPrefix: (value: string) => void; miningMode: 'cpu' | 'cpu-gpu'; setMiningMode: (value: 'cpu' | 'cpu-gpu') => void; autoDeploy: boolean; setAutoDeploy: (value: boolean) => void }) {
+  return <Panel title="Set your mining defaults" eyebrow="STEP 4 OF 5" icon="cpu"><div className="space-y-5"><div><p className="field-label">Miner mode</p><div className="grid gap-3 sm:grid-cols-2">{([['cpu', 'CPU only', 'Simple starting point for any rental.'], ['cpu-gpu', 'CPU + GPU', 'Use the GPU when the machine supports it.']] as const).map(([value, title, copy]) => <button key={value} type="button" onClick={() => setMiningMode(value)} className={`rounded-xl border p-4 text-left transition-colors ${miningMode === value ? 'border-accent-500/60 bg-accent-500/10' : 'border-ink-750 bg-ink-900/60 hover:border-ink-700'}`}><p className="text-[14px] font-semibold text-ink-50">{title}</p><p className="mt-1 text-[12px] leading-relaxed text-ink-400">{copy}</p></button>)}</div></div><Field label="Worker name prefix" htmlFor="aliasPrefix" hint="Core appends each rental's order number to keep pool workers unique."><TextInput id="aliasPrefix" value={aliasPrefix} onChange={(event) => setAliasPrefix(event.target.value)} className="max-w-[220px] font-mono text-[12px]" /></Field><label className="flex cursor-pointer items-start gap-3 rounded-xl border border-ink-750 bg-ink-900/60 p-4"><input type="checkbox" checked={autoDeploy} onChange={(event) => setAutoDeploy(event.target.checked)} className="mt-0.5 h-4 w-4 accent-[rgb(var(--accent-500))]" /><span><span className="block text-[13px] font-medium text-ink-100">Auto-start a miner on rentals I already approve</span><span className="mt-1 block text-[12px] leading-relaxed text-ink-400">This never rents a machine or spends money. It only deploys after you have paid for a rental.</span></span></label></div></Panel>;
+}
+
+function ReviewStep({ wallet, aliasPrefix, miningMode, autoDeploy }: { wallet: string; aliasPrefix: string; miningMode: 'cpu' | 'cpu-gpu'; autoDeploy: boolean }) {
+  return <Panel title="Review and launch" eyebrow="STEP 5 OF 5" icon="check"><div className="space-y-5"><p className="max-w-2xl text-[13px] leading-relaxed text-ink-400">Core will verify your Clore token, save the encrypted credentials, and apply these defaults. No rental is created during setup.</p><div className="grid gap-4 sm:grid-cols-2"><Review label="Clore access" value="Token will be verified now" /><Review label="Payout wallet" value={`${wallet.slice(0, 8)}…${wallet.slice(-6)}`} mono /><Review label="Miner mode" value={miningMode === 'cpu-gpu' ? 'CPU + GPU' : 'CPU only'} /><Review label="Worker prefix" value={aliasPrefix} mono /><Review label="Auto-deploy" value={autoDeploy ? 'Enabled after approved rentals' : 'Off — manual deployment'} /></div></div></Panel>;
+}
+
+function Review({ label, value, mono = false }: { label: string; value: string; mono?: boolean }) {
+  return <div><p className="eyebrow">{label}</p><p className={`mt-1 text-[14px] text-ink-50 ${mono ? 'font-mono text-[12px]' : ''}`}>{value}</p></div>;
+}

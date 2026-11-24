@@ -1,0 +1,375 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/*
+ * Themes.
+ *
+ * The whole app is drawn with `ink`, `accent`, `mint`, `amber` and `danger`
+ * tokens, and every one of them is a CSS variable. Switching theme is
+ * therefore one attribute on <html> - no component has to know which theme is
+ * active, and no class name changes.
+ *
+ * The values are space-separated RGB components so Tailwind's `<alpha-value>`
+ * placeholder works: `bg-ink-900/70` becomes `rgb(var(--ink-900) / 0.7)`.
+ */
+
+:root,
+[data-theme='dark'] {
+  color-scheme: dark;
+
+  --ink-950: 7 9 15;
+  --ink-900: 11 14 22;
+  --ink-850: 16 20 31;
+  --ink-800: 22 27 40;
+  --ink-750: 29 35 51;
+  --ink-700: 37 44 63;
+  --ink-600: 52 61 84;
+  --ink-500: 75 86 112;
+  --ink-400: 107 119 148;
+  --ink-300: 147 160 187;
+  --ink-200: 188 198 218;
+  --ink-100: 226 232 242;
+  --ink-50: 244 247 251;
+
+  --accent-500: 79 140 255;
+  --accent-400: 110 161 255;
+  --accent-300: 157 192 255;
+  --accent-600: 47 111 224;
+
+  --mint-500: 47 212 163;
+  --mint-400: 95 227 189;
+  --mint-300: 149 240 214;
+
+  --amber-500: 245 177 61;
+  --amber-400: 255 200 107;
+
+  --danger-500: 242 88 91;
+  --danger-400: 255 125 127;
+
+  --violet-500: 167 139 250;
+  --violet-400: 196 175 255;
+
+  --glow-blue: rgba(79, 140, 255, 0.09);
+  --glow-mint: rgba(47, 212, 163, 0.07);
+  --grid-line: rgba(255, 255, 255, 0.02);
+  --selection: rgba(79, 140, 255, 0.35);
+  --shadow-panel: 0 1px 0 0 rgba(255, 255, 255, 0.04) inset,
+    0 18px 40px -24px rgba(0, 0, 0, 0.9);
+
+  /* Charts draw their own colours, so they get their own variables. */
+  --chart-grid: rgba(255, 255, 255, 0.06);
+  --chart-hover: rgba(255, 255, 255, 0.18);
+  --chart-cost: 242 88 91;
+  --chart-revenue: 47 212 163;
+  --chart-accent: 79 140 255;
+  --chart-surface: 11 14 22;
+}
+
+[data-theme='light'] {
+  color-scheme: light;
+
+  /* The scale inverts: ink-950 is the page background in the dark theme and
+     the strongest text in the light one, so every `text-ink-*` and
+     `bg-ink-*` in the app keeps its meaning in both. */
+  --ink-950: 246 248 252;
+  --ink-900: 255 255 255;
+  --ink-850: 241 245 249;
+  --ink-800: 226 232 240;
+  --ink-750: 214 222 234;
+  --ink-700: 198 207 221;
+  --ink-600: 148 163 184;
+  --ink-500: 113 128 150;
+  --ink-400: 100 116 139;
+  --ink-300: 71 85 105;
+  --ink-200: 51 65 85;
+  --ink-100: 30 41 59;
+  --ink-50: 15 23 42;
+
+  /* The accent colours have to carry more contrast on a white page. */
+  --accent-500: 47 111 224;
+  --accent-400: 79 140 255;
+  --accent-300: 110 161 255;
+  --accent-600: 36 91 189;
+
+  --mint-500: 4 120 87;
+  --mint-400: 5 150 105;
+  --mint-300: 16 185 129;
+
+  --amber-500: 180 83 9;
+  --amber-400: 217 119 6;
+
+  --danger-500: 220 38 38;
+  --danger-400: 239 68 68;
+
+  --violet-500: 124 58 237;
+  --violet-400: 139 92 246;
+
+  --glow-blue: rgba(79, 140, 255, 0.14);
+  --glow-mint: rgba(16, 185, 129, 0.1);
+  --grid-line: rgba(15, 23, 42, 0.045);
+  --selection: rgba(47, 111, 224, 0.22);
+  --shadow-panel: 0 1px 2px 0 rgba(16, 24, 40, 0.04) inset,
+    0 12px 28px -18px rgba(16, 24, 40, 0.22);
+
+  /* The same chart roles, tuned for a white page. */
+  --chart-grid: rgba(15, 23, 42, 0.08);
+  --chart-hover: rgba(15, 23, 42, 0.22);
+  --chart-cost: 220 38 38;
+  --chart-revenue: 4 120 87;
+  --chart-accent: 47 111 224;
+  --chart-surface: 255 255 255;
+}
+
+/*
+ * The app's own themes.
+ *
+ * These belong to the customer-facing app and not to the console. They are set
+ * on <html> as `data-app-theme`, so the choice applies before the first paint
+ * and travels with the app when the app is published on its own.
+ */
+
+:root,
+[data-app-theme='aurora'] {
+  --app-bg: 8 11 17;
+  --app-bg-2: 13 17 25;
+  --app-surface: 19 24 34;
+  --app-elevated: 28 35 48;
+  --app-line: 40 49 65;
+  --app-ink: 236 241 248;
+  --app-muted: 148 159 179;
+  --app-faint: 106 117 136;
+  --app-accent: 52 211 153;
+  --app-accent-ink: 3 24 18;
+  --app-positive: 52 211 153;
+  --app-negative: 248 113 113;
+}
+
+/* Lumen: the training-AI skin. Warm near-black and gold, so it reads as its
+   own thing next to Aurora rather than as the same app in a different colour. */
+[data-app-theme='lumen'] {
+  --app-bg: 16 13 8;
+  --app-bg-2: 22 18 11;
+  --app-surface: 31 25 15;
+  --app-elevated: 44 35 21;
+  --app-line: 66 53 31;
+  --app-ink: 248 242 227;
+  --app-muted: 188 175 149;
+  --app-faint: 144 130 105;
+  --app-accent: 234 186 75;
+  --app-accent-ink: 28 19 4;
+  --app-positive: 126 217 154;
+  --app-negative: 251 146 146;
+}
+
+/* Core is the public/community skin: deep network blue with a Qubic green
+   signal. It reuses the console token names so the web release stays light. */
+.core-shell {
+  --ink-950: 5 13 24;
+  --ink-900: 8 20 35;
+  --ink-850: 12 29 47;
+  --ink-800: 20 43 62;
+  --ink-750: 27 57 79;
+  --ink-700: 39 77 99;
+  --ink-600: 64 105 124;
+  --ink-500: 95 133 148;
+  --ink-400: 139 169 179;
+  --ink-300: 181 207 213;
+  --ink-200: 216 232 234;
+  --ink-100: 239 249 248;
+  --ink-50: 248 253 252;
+  --accent-500: 0 214 155;
+  --accent-400: 51 231 180;
+  --accent-300: 126 246 211;
+  --accent-600: 0 163 119;
+  --mint-500: 0 214 155;
+  --mint-400: 51 231 180;
+  --mint-300: 151 250 224;
+  --glow-blue: rgba(19, 120, 190, 0.18);
+  --glow-mint: rgba(0, 214, 155, 0.1);
+}
+
+/*
+ * The console's left rail.
+ *
+ * The rail can be folded down to a column of icons, so its width is a variable
+ * and not a fixed number: one attribute on <html> moves the rail, the content
+ * beside it, and nothing else.
+ */
+
+:root {
+  --console-rail-width: 248px;
+}
+
+html[data-nav-collapsed='true'] {
+  --console-rail-width: 68px;
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  @apply bg-ink-950 text-ink-100 antialiased;
+  background-image:
+    radial-gradient(1100px 520px at 12% -8%, var(--glow-blue), transparent 60%),
+    radial-gradient(900px 480px at 92% -12%, var(--glow-mint), transparent 62%);
+  background-attachment: fixed;
+  transition: background-color 160ms ease, color 160ms ease;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgb(var(--ink-700)) transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+*::-webkit-scrollbar-thumb {
+  background-color: rgb(var(--ink-700));
+  border-radius: 999px;
+  border: 3px solid transparent;
+  background-clip: content-box;
+}
+
+::selection {
+  background: var(--selection);
+}
+
+@layer components {
+  /* The console's card. One surface for everything the operator reads:
+     a plain panel with a hairline border and a soft shadow. */
+  .panel {
+    @apply rounded-2xl border border-ink-800 bg-ink-900 shadow-panel;
+  }
+
+  .panel-header {
+    @apply flex items-center justify-between gap-3 px-5 py-4;
+  }
+
+  .panel-title {
+    @apply text-[14px] font-semibold tracking-tight text-ink-50;
+  }
+
+  /* The small coloured square a card's icon sits in. */
+  .chip {
+    @apply grid h-10 w-10 shrink-0 place-items-center rounded-xl;
+  }
+
+  .eyebrow {
+    @apply text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-400;
+  }
+
+  /* The small grey label above a number. */
+  .stat-label {
+    @apply text-[11.5px] font-medium text-ink-400;
+  }
+
+  .field-label {
+    @apply mb-1.5 block text-[12px] font-medium text-ink-200;
+  }
+
+  .hint {
+    @apply text-[12px] leading-relaxed text-ink-400;
+  }
+
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* The app asks for dark form controls whatever the console around it is
+     doing, so a light console does not turn its inputs white. */
+  .app-root {
+    color-scheme: dark;
+  }
+
+  /* The app scrolls like a phone scrolls, not like a page scrolls: no bar
+     down the side. */
+  .app-scroll {
+    scrollbar-width: none;
+  }
+
+  .app-scroll::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+/*
+ * The rail folds down to a column of icons.
+ *
+ * The width comes from the variable above, so folding is one attribute on
+ * <html> and no re-render. The words go with it and come back as tooltips,
+ * which is why a folded rail is still readable - it just takes a moment
+ * longer to read.
+ *
+ * These rules sit outside Tailwind's layers on purpose. A rule inside
+ * `@layer components` loses to the utilities on the links it changes - the
+ * labels would keep their padding and the icons would not centre - and an
+ * unlayered rule is the only thing that beats a utility.
+ */
+.console-rail {
+  width: var(--console-rail-width);
+  transition: width 180ms ease;
+}
+
+html[data-nav-collapsed='true'] .console-rail .rail-text {
+  display: none;
+}
+
+html[data-nav-collapsed='true'] .console-rail .rail-link,
+html[data-nav-collapsed='true'] .console-rail .rail-brand {
+  justify-content: center;
+  padding-left: 0;
+  padding-right: 0;
+}
+
+/* The promo card is the rail's call to action and it points at the
+   marketplace, which is still in the rail as an icon. */
+html[data-nav-collapsed='true'] .console-rail .rail-promo {
+  display: none;
+}
+
+/* The chevron points where the rail goes: left while it is open, right
+   once it is folded. */
+.rail-toggle-icon {
+  transform: rotate(180deg);
+}
+
+html[data-nav-collapsed='true'] .console-rail .rail-toggle-icon {
+  transform: rotate(0deg);
+}
+
+/* The rail only exists on a wide screen, so its width only applies there. */
+@media (min-width: 1024px) {
+  .console-main {
+    padding-left: var(--console-rail-width);
+    transition: padding-left 180ms ease;
+  }
+}
+
+@layer utilities {
+  .grid-noise {
+    background-image:
+      linear-gradient(var(--grid-line) 1px, transparent 1px),
+      linear-gradient(90deg, var(--grid-line) 1px, transparent 1px);
+    background-size: 32px 32px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body {
+    transition: none;
+  }
+
+  /* A moving loader is a convenience, not a message. Someone who has asked
+     the system for less motion gets a still one instead. */
+  .animate-shimmer,
+  .animate-spin,
+  .animate-ping {
+    animation: none !important;
+  }
+}
