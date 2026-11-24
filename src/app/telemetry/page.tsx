@@ -6,8 +6,9 @@ import { BarChart, Donut, LineChart, Sparkline } from '@/components/charts';
 import type { Series } from '@/components/charts';
 import { PageHeader } from '@/components/console/PageHeader';
 import { PageSkeleton } from '@/components/console/PageSkeleton';
+import { Icon } from '@/components/icons';
 import { ModeTag } from '@/components/modeTag';
-import { Badge, Callout, EmptyState, Panel, Spinner } from '@/components/ui';
+import { Badge, Button, Callout, EmptyState, Panel, Spinner } from '@/components/ui';
 import { relativeTime, usd, useApi } from '@/lib/client/api';
 import type {
   DashboardPayload,
@@ -392,6 +393,21 @@ export default function TelemetryPage() {
           </span>
         }
       />
+
+      <Panel title="Aigarth Cloud network" icon="globe" eyebrow="coming soon" bodyClassName="p-5">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <p className="text-[13px] font-medium text-ink-100">See compute across the network</p>
+            <p className="mt-1 max-w-[68ch] text-[12px] leading-relaxed text-ink-400">
+              A future connection will show the combined GPU, memory, and compute resources shared by participating users. This page currently shows only your own rentals.
+            </p>
+          </div>
+          <Button disabled aria-describedby="cloud-network-status" className="shrink-0 whitespace-nowrap">
+            <Icon name="link" size={15} /> Connect to cloud network
+          </Button>
+        </div>
+        <p id="cloud-network-status" className="mt-3 text-[11px] font-medium text-accent-300">Coming soon · network access is not available yet</p>
+      </Panel>
 
       {error ? (
         <Callout tone="danger" title="Could not load the telemetry">
