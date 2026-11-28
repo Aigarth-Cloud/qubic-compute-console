@@ -13,7 +13,7 @@ import { QubicLogo } from '@/components/QubicLogo';
  * The console's left rail.
  *
  * The Core rail is the small, community-safe surface: the dashboard, the
- * marketplace, and the customer app preview. Advanced operator tools still
+ * marketplace, and the fleet. Advanced operator tools still
  * exist at their routes, but are intentionally not promoted through the rail.
  *
  * The rail folds down to a column of icons on a wide screen. The words come
@@ -37,7 +37,6 @@ const CORE_LINKS: NavLink[] = [
   { href: '/workers', label: 'Workers', icon: 'cpu' },
   { href: '/telemetry', label: 'Telemetry', icon: 'activity' },
   { href: '/neural-observatory', label: 'Neural Observatory', icon: 'activity', badge: 'LIVE' },
-  { href: '/trading', label: 'BPP9000 Trading', icon: 'analytics', badge: 'PAPER' },
   { href: '/settings?view=basic', label: 'Settings', icon: 'settings' },
 ];
 

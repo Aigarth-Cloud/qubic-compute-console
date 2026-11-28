@@ -1,0 +1,62 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Typecheck, lint, test, build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Run checks
+        run: npm run check
+
+  docker:
+    name: Docker image builds
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build the image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: false
+          load: true
+          tags: qrc:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: The image answers on its health path
+        run: |
+          docker run -d --name qrc -p 3000:3000 qrc:ci
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:3000/ >/dev/null 2>&1; then
+              echo "console answered"
+              docker rm -f qrc
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "the console did not answer within 60 seconds"
+          docker logs qrc || true
+          docker rm -f qrc || true
+          exit 1

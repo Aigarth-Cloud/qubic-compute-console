@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import dns from 'node:dns/promises';
 import zlib from 'node:zlib';
 import { spawnSync } from 'node:child_process';
+import { pipeline } from 'node:stream/promises';
 import { Client, type ConnectConfig, type SFTPWrapper } from 'ssh2';
 
 import {
@@ -670,6 +671,36 @@ export class SshSession {
           `instead of ${localSize}. The transfer was incomplete.`,
       );
     }
+  }
+
+  /** Resume a transfer into a local .part file, then atomically publish it. */
+  async downloadFile(remotePath: string, localPath: string, maxBytes = 2_000_000_000): Promise<void> {
+    fs.mkdirSync(path.dirname(localPath), { recursive: true });
+    const part = `${localPath}.part`;
+    const sftp = await new Promise<SFTPWrapper>((resolve, reject) => {
+      this.client.sftp((error, channel) => error ? reject(new SshError(`Could not open SFTP: ${error.message}`, error)) : resolve(channel));
+    });
+    try {
+      const stat = await new Promise<{ size: number }>((resolve, reject) => {
+        sftp.stat(remotePath, (error, attrs) => error ? reject(new SshError(`Could not stat ${remotePath}: ${error.message}`, error)) : resolve(attrs));
+      });
+      if (!Number.isSafeInteger(stat.size) || stat.size <= 0 || stat.size > maxBytes) throw new SshError('Remote asset size is invalid or exceeds the download limit.');
+      let offset = fs.existsSync(part) ? fs.statSync(part).size : 0;
+      if (offset > stat.size) { fs.rmSync(part); offset = 0; }
+      if (offset < stat.size) {
+        const source = sftp.createReadStream(remotePath, { start: offset });
+        const sink = fs.createWriteStream(part, { flags: 'a' });
+        let lastProgress = Date.now();
+        source.on('data', () => { lastProgress = Date.now(); });
+        const watchdog = setInterval(() => {
+          if (Date.now() - lastProgress > UPLOAD_STALL_TIMEOUT_MS) source.destroy(new SshError('Remote asset download stalled.'));
+        }, 30_000);
+        watchdog.unref?.();
+        try { await pipeline(source, sink); } finally { clearInterval(watchdog); }
+      }
+      if (fs.statSync(part).size !== stat.size) throw new SshError('Remote asset download was incomplete.');
+      fs.renameSync(part, localPath);
+    } finally { sftp.end(); }
   }
 
   /** Close the connection. */

@@ -1,0 +1,13 @@
+node_modules
+.next
+.next-*
+.data
+.git
+.github
+.gitignore
+npm-debug.log*
+*.log
+.vscode
+.idea
+.DS_Store
+Thumbs.db
