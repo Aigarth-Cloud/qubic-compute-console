@@ -1,6 +1,6 @@
 {
   "name": "qubic-rental-core",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "description": "Rent GPU compute, mine QUBIC and keep the books on it. Bring your own Clore token and Qubic wallet.",
   "engines": {

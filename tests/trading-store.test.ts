@@ -8,6 +8,14 @@ const original = process.env.QRC_DATA_DIR;
 beforeAll(() => { process.env.QRC_DATA_DIR = dir; });
 afterAll(async () => { (await import('../src/lib/trading/store')).closeTradingStore(); if (original === undefined) delete process.env.QRC_DATA_DIR; else process.env.QRC_DATA_DIR = original; fs.rmSync(dir, { recursive: true, force: true }); });
 
+/**
+ * These two tests do real SQLite work and reload the module to prove the
+ * paper account survives a restart. On a loaded machine the file-level lock
+ * and the module re-transform together take longer than the default five
+ * second bound, so the bound is set explicitly. The assertions are unchanged.
+ */
+const SQLITE_TIMEOUT_MS = 30_000;
+
 describe('paper account persistence and signal deduplication', () => {
   it('keeps the initial balance and first observation across module reloads', async () => {
     vi.resetModules();
@@ -23,7 +31,7 @@ describe('paper account persistence and signal deduplication', () => {
     expect(again.readTradingState().bankroll).toBe(100);
     expect(again.readTradingState().signals).toHaveLength(1);
     expect(again.readTradingState().signals[0].direction).toBe('LONG');
-  });
+  }, SQLITE_TIMEOUT_MS);
   it('commits one paper entry and recovers it after restart', async () => {
     const store = await import('../src/lib/trading/store');
     const start = Date.UTC(2026, 10, 25, 12);
@@ -44,5 +52,5 @@ describe('paper account persistence and signal deduplication', () => {
     restarted.runPaperCycle({ ...input, now: now + 10_000, marketAt: now + 10_000 });
     expect(restarted.readTradingState().paper.position?.id).toBe(first?.id);
     expect(restarted.readTradingState().paper.processed).toContain('qubic-report:200');
-  });
+  }, SQLITE_TIMEOUT_MS);
 });

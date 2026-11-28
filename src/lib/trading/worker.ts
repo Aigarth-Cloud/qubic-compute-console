@@ -38,6 +38,22 @@ async function observeReport(): Promise<boolean> {
   return true;
 }
 
+/**
+ * Which surface owns the trading worker.
+ *
+ * In the local workspace the Core and Advanced consoles run against one
+ * shared state file, so exactly one of them may tick the paper account.
+ * Advanced owns it there. The published Core product is the only surface on
+ * its own machine, so it owns it. `QRC_TRADING_OWNER` overrides both.
+ */
+function tradingOwner(): 'advanced' | 'core' | 'none' {
+  const explicit = process.env.QRC_TRADING_OWNER;
+  if (explicit === 'advanced' || explicit === 'core' || explicit === 'none') return explicit;
+  if (process.env.QRC_SURFACE === 'advanced') return 'advanced';
+  if (process.env.QRC_SURFACE === 'core') return 'none';
+  return 'core';
+}
+
 export async function synchronizeTrading(): Promise<void> {
   const [timeRaw, infoRaw, markRaw, candlesRaw] = await Promise.all([
     getJson(`${BINANCE}/fapi/v1/time`), getJson(`${BINANCE}/fapi/v1/exchangeInfo`),
@@ -70,7 +86,7 @@ export async function synchronizeTrading(): Promise<void> {
     const message = error instanceof Error ? error.message : 'BPP9000 relay unavailable';
     tradingSourceIssue(message, globalThis.__qrcTradingSourceFailures >= 3);
   }
-  if (process.env.QRC_SURFACE === 'advanced') {
+  if (tradingOwner() !== 'none') {
     const current = readTradingState();
     let minuteCandles: Array<{ at: number; open: number; high: number; low: number; close: number }> = [];
     if (current.paper.position) {
@@ -89,9 +105,9 @@ export async function synchronizeTrading(): Promise<void> {
 
 declare global { var __qrcTradingTimer: ReturnType<typeof setInterval> | undefined; var __qrcTradingBusy: boolean | undefined; var __qrcTradingSourceFailures: number | undefined }
 export function startTradingObserver(): void {
-  // The two dashboard surfaces share state.db. Only Advanced may own the
-  // trading worker; Core is a read-only view of that same account.
-  if (process.env.QRC_SURFACE !== 'advanced') return;
+  // The two dashboard surfaces share state.db. Only one of them may own the
+  // trading worker, or the paper account would be ticked twice.
+  if (tradingOwner() === 'none') return;
   if (globalThis.__qrcTradingTimer) return;
   const tick = async () => {
     if (globalThis.__qrcTradingBusy) return;

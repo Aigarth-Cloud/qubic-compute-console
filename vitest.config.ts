@@ -11,5 +11,7 @@ export default defineConfig({
     environment: 'node',
     include: ['tests/**/*.test.ts'],
     globals: false,
+    // Every test file gets its own data directory. See tests/setup.ts.
+    setupFiles: ['tests/setup.ts'],
   },
 });

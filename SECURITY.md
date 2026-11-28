@@ -53,6 +53,30 @@ What the console never does:
 - **Secrets are decrypted only when a call needs them.** The decrypted token
   lives in memory for the duration of that call.
 
+## What it talks to
+
+The console calls these services over the internet. Every call is a public,
+unauthenticated read, except the calls to Clore, which carry your token so
+the console can list and order machines for you. No stored secret is sent
+anywhere else.
+
+| Service | Why |
+| --- | --- |
+| `api.clore.ai` | The marketplace listing, your orders and the spend to date |
+| `qubic.jetskipool.ai` | The pool's live epoch rate, hash rate and share count |
+| `explorer.qubic.org`, `rpc.qubic.org` | Epoch, tick and network state |
+| `fapi.binance.com` | Public BTCUSDT prices and hourly candles for the BPP9000 paper engine |
+| `report.qubic.tools` | The BPP9000 forward call for the BPP9000 paper engine |
+| `api.mexc.com`, `api.gateio.ws`, `api.lbank.info`, `safe.trade` | Public QUBIC order books for the BPP9000 market view |
+
+Set `QRC_TRADING_OWNER=none` in `.env.local` to stop the paper engine. That
+removes the two timer-driven rows. The market view still reads the four
+venues when you open it, because that is the page you asked for.
+
+The rented machine is reached over SSH, on the address Clore gives you. The
+miner's own traffic goes to the pool and the Qubic network from that machine,
+not from yours.
+
 ## Known limits
 
 These are deliberate trade-offs, not oversights.
