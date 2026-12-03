@@ -421,6 +421,16 @@ describe('rental hours', () => {
     expect(hours).toBeCloseTo(0.75, 5);
   });
 
+  it('stops at the provider rental end when an order expires', () => {
+    const start = Date.UTC(2026, 10, 4, 1, 0, 0);
+    const rentalEnd = start + 2 * 3_600_000;
+    const hours = rentalHours(
+      session({ status: 'expired', termStart: start, rentalEnd }),
+      rentalEnd + 24 * 3_600_000,
+    );
+    expect(hours).toBeCloseTo(2, 5);
+  });
+
   it('keeps accruing for a rental that is still active', () => {
     const start = Date.UTC(2026, 10, 4, 1, 0, 0);
     const hours = rentalHours(

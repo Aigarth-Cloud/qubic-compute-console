@@ -118,7 +118,7 @@ describe('epoch performance', () => {
         fleet(start + week + 60 * 60_000, 15, 8),
       ],
       poolWalletGains: {
-        '238': { epoch: 238, gainsUsd: 10, qubic: 25, updatedAt: start + week },
+        '238': { epoch: 238, gainsUsd: 10, qubic: 25_000_000, updatedAt: start + week },
       },
       currentEpoch: 239,
       currentProgress: 0.1,
@@ -130,6 +130,76 @@ describe('epoch performance', () => {
     });
 
     expect(reports[0]).toMatchObject({ epoch: 239, current: true, costUsd: 15, revenueUsd: 3, sol: 22 });
-    expect(reports[1]).toMatchObject({ epoch: 238, current: false, costUsd: 95, revenueUsd: 10, qubic: 25 });
+    expect(reports[1]).toMatchObject({ epoch: 238, current: false, costUsd: 95, revenueUsd: 10, qubic: 25_000_000 });
+  });
+
+  it('allocates rental spend across epoch boundaries from rental dates', () => {
+    const start = Date.UTC(2026, 10, 4, 12);
+    const sessionStart = start + 6 * 24 * 60 * 60_000;
+    const sessionEnd = start + 8 * 24 * 60 * 60_000;
+    const reports = buildEpochPerformance({
+      snapshots: [],
+      currentEpoch: 239,
+      sessions: [{
+        id: 1,
+        serverId: 1,
+        status: 'cancelled',
+        label: 'test',
+        type: 'on-demand',
+        currency: 'USD-Blockchain',
+        pricePerDay: 2,
+        pricePerDayUsd: 2,
+        createdAt: sessionStart,
+        termStart: sessionStart,
+        cancelledAt: sessionEnd,
+      }],
+    });
+
+    expect(reports.find((report) => report.epoch === 238)?.costUsd).toBeCloseTo(2, 6);
+    expect(reports.find((report) => report.epoch === 239)?.costUsd).toBeCloseTo(2, 6);
+  });
+
+  it('uses provider spend intervals and the last epoch price', () => {
+    const start = Date.UTC(2026, 10, 4, 12);
+    const week = 7 * 24 * 60 * 60_000;
+    const reports = buildEpochPerformance({
+      snapshots: [fleet(start + week - 1, 12, 0)],
+      poolWalletGains: {
+        '238': { epoch: 238, gainsUsd: 999, qubic: 100_000_000, updatedAt: start + week },
+      },
+      cloreSpendHistory: [{
+        startAt: start + 1 * 24 * 60 * 60_000,
+        endAt: start + 3 * 24 * 60 * 60_000,
+        amountUsd: 4,
+      }],
+    });
+
+    expect(reports.find((report) => report.epoch === 238)).toMatchObject({
+      costUsd: 4,
+      revenueUsd: 40,
+    });
+  });
+
+  it('uses settled Jetski payout rows instead of cached live estimates', () => {
+    const start = Date.UTC(2026, 10, 4, 12);
+    const week = 7 * 24 * 60 * 60_000;
+    const reports = buildEpochPerformance({
+      snapshots: [fleet(start + week - 1, 0, 0)],
+      poolWalletGains: {
+        '238': { epoch: 238, gainsUsd: 999, qubic: 999_000_000, updatedAt: start + week },
+      },
+      walletPayouts: [{
+        epoch: 238,
+        type: 'PPLNS',
+        sols: 100,
+        amount: 100_000_000,
+        updatedAt: start + week,
+      }],
+    });
+
+    expect(reports.find((report) => report.epoch === 238)).toMatchObject({
+      qubic: 100_000_000,
+      revenueUsd: 40,
+    });
   });
 });

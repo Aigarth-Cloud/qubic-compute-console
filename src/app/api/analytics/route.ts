@@ -1,5 +1,5 @@
 import { jsonOk, withErrorHandling } from '@/lib/api';
-import { buildEpochPerformance, buildFleetCumulativeSeries } from '@/lib/analytics';
+import { buildEpochPerformance, buildFleetCumulativeSeries, cloreSpendAt, cloreSpendTotal } from '@/lib/analytics';
 import { assertTrustedRequest } from '@/lib/security';
 import { buildDashboard, fetchWalletBalances } from '@/lib/services/dashboard';
 import { mutateState, pushEvent, readState } from '@/lib/store';
@@ -68,8 +68,12 @@ export const GET = withErrorHandling(async (request: Request) => {
    * cut to the window, so the line starts at the value the fleet had reached
    * rather than at zero.
    */
-  const series = buildFleetCumulativeSeries(state.snapshots);
-  const points = series.filter((point) => point.t >= since);
+  const providerSpend = state.settings.cloreSpendHistory;
+  const series = buildFleetCumulativeSeries(state.snapshots, state.sessions);
+  const providerSeries = providerSpend
+    ? series.map((point) => ({ ...point, costUsd: cloreSpendAt(providerSpend, point.t) }))
+    : series;
+  const points = providerSeries.filter((point) => point.t >= since);
 
   const qubicPriceUsd = state.snapshots.length
     ? state.snapshots[state.snapshots.length - 1].qubicPriceUsd
@@ -84,16 +88,19 @@ export const GET = withErrorHandling(async (request: Request) => {
     currentRevenueUsd: totals.currentEpochRevenueUsd,
     currentQubic: totals.currentEpochQubicEarned,
     currentSol: totals.currentEpochSol,
+    sessions: state.sessions,
     accountSpentUsd,
+    cloreSpendHistory: state.settings.cloreSpendHistory,
   });
 
+  const analyticsCostUsd = providerSpend ? cloreSpendTotal(providerSpend) : totals.costUsdToDate;
   if (!points.length) {
     return jsonOk({
       range,
       series: [],
       snapshots: [],
       totals: {
-        costUsd: totals.costUsdToDate,
+        costUsd: analyticsCostUsd,
         revenueUsd: totals.revenueUsdToDate,
         profitUsd: totals.profitUsdToDate,
         sol: totals.walletShares,
@@ -120,7 +127,7 @@ export const GET = withErrorHandling(async (request: Request) => {
       orders: point.orders,
     })),
     totals: {
-      costUsd: totals.costUsdToDate,
+      costUsd: analyticsCostUsd,
       revenueUsd: totals.revenueUsdToDate,
       profitUsd: totals.profitUsdToDate,
       sol: totals.walletShares,

@@ -1,5 +1,12 @@
 import { epochBounds, epochForTimestamp } from './epoch';
-import type { AnalyticsSnapshot, EpochPerformance, PoolWalletGainsEntry, WalletPayoutEntry } from './types';
+import type {
+  AnalyticsSnapshot,
+  CloreSpendEntry,
+  EpochPerformance,
+  PoolWalletGainsEntry,
+  RentalSession,
+  WalletPayoutEntry,
+} from './types';
 
 /**
  * The fleet's balance over time.
@@ -35,6 +42,18 @@ export interface FleetPoint {
   orders: number;
 }
 
+export function cloreSpendAt(entries: CloreSpendEntry[], at: number): number {
+  return entries.reduce((sum, entry) => {
+    const overlap = Math.max(0, Math.min(entry.endAt, at) - entry.startAt);
+    const duration = Math.max(1, entry.endAt - entry.startAt);
+    return sum + entry.amountUsd * (overlap / duration);
+  }, 0);
+}
+
+export function cloreSpendTotal(entries: CloreSpendEntry[], at = Date.now()): number {
+  return cloreSpendAt(entries, at);
+}
+
 /**
  * Rebuild the fleet-cumulative line from the recorded snapshots.
  *
@@ -42,7 +61,29 @@ export interface FleetPoint {
  * revenue by a different method, and a window that mixed the two methods would
  * show a curve that was never true.
  */
-export function buildFleetCumulativeSeries(snapshots: AnalyticsSnapshot[]): FleetPoint[] {
+function sessionCostAt(session: RentalSession, at: number): number {
+  if (session.status === 'pending') return 0;
+  const startedAt = session.termStart ?? session.createdAt;
+  if (at <= startedAt) return 0;
+  const ended = session.status === 'cancelled' || session.status === 'expired';
+  const endedAt = ended
+    ? Math.min(at, session.cancelledAt ?? session.rentalEnd ?? session.termEnd ?? at)
+    : at;
+  const endAt = Math.min(at, endedAt);
+  if (endAt <= startedAt) return 0;
+  const creationFeeUsd =
+    session.creationFeeUsd ??
+    (session.currency === 'USD-Blockchain' ? session.creationFee ?? 0 : 0);
+  return (
+    (session.pricePerDayUsd ?? 0) * ((endAt - startedAt) / 86_400_000) +
+    creationFeeUsd
+  );
+}
+
+export function buildFleetCumulativeSeries(
+  snapshots: AnalyticsSnapshot[],
+  sessions?: RentalSession[],
+): FleetPoint[] {
   const ordered = snapshots
     .filter((snapshot) => (snapshot.scope ?? 'rental') === 'fleet')
     .slice()
@@ -66,7 +107,9 @@ export function buildFleetCumulativeSeries(snapshots: AnalyticsSnapshot[]): Flee
 
     const point: FleetPoint = {
       t: snapshot.t,
-      costUsd: snapshot.costUsd,
+      costUsd: sessions
+        ? sessions.reduce((sum, session) => sum + sessionCostAt(session, snapshot.t), 0)
+        : snapshot.costUsd,
       revenueUsd: snapshot.revenueUsd,
       sol: snapshot.sol,
       orders: snapshot.orders ?? 0,
@@ -103,10 +146,14 @@ export function buildEpochPerformance(input: {
   currentRevenueUsd?: number;
   currentQubic?: number;
   currentSol?: number;
+  /** Rental records used to allocate spend across exact epoch boundaries. */
+  sessions?: RentalSession[];
   /** Actual provider spend from the tracked USD-Blockchain balance. */
   accountSpentUsd?: number;
+  /** Provider-exported daily spend intervals, when available. */
+  cloreSpendHistory?: CloreSpendEntry[];
 }): EpochPerformance[] {
-  const points = buildFleetCumulativeSeries(input.snapshots);
+  const points = buildFleetCumulativeSeries(input.snapshots, input.sessions);
   const byEpoch = new Map<number, FleetPoint[]>();
   for (const point of points) {
     const epoch = epochForTimestamp(point.t);
@@ -119,6 +166,18 @@ export function buildEpochPerformance(input: {
   for (const entry of Object.values(input.poolWalletGains ?? {})) known.add(entry.epoch);
   for (const payout of input.walletPayouts ?? []) known.add(payout.epoch);
   if (input.currentEpoch !== undefined) known.add(input.currentEpoch);
+  for (const session of input.sessions ?? []) {
+    if (session.status === 'pending') continue;
+    const start = session.termStart ?? session.createdAt;
+    const ended = session.status === 'cancelled' || session.status === 'expired';
+    const end = ended
+      ? session.cancelledAt ?? session.rentalEnd ?? session.termEnd ?? Date.now()
+      : Date.now();
+    if (!start || end <= start) continue;
+    for (let epoch = epochForTimestamp(start); epoch <= epochForTimestamp(end - 1); epoch += 1) {
+      known.add(epoch);
+    }
+  }
 
   const epochs = [...known].sort((a, b) => b - a).slice(0, 12);
   return epochs.map((epoch): EpochPerformance => {
@@ -134,10 +193,37 @@ export function buildEpochPerformance(input: {
     const poolGain = input.poolWalletGains?.[String(epoch)];
     const payoutRows = (input.walletPayouts ?? []).filter((row) => row.epoch === epoch);
     const payoutSol = payoutRows.reduce((sum, row) => sum + (row.sols ?? 0), 0);
+    const payoutQubic = payoutRows.reduce((sum, row) => sum + (row.amount ?? 0), 0);
+    const hasPayoutRecord = payoutRows.length > 0;
     const bounds = epochBounds(epoch);
+    const endPrice = input.snapshots
+      .filter((snapshot) =>
+        (snapshot.scope ?? 'rental') === 'fleet' &&
+        snapshot.t >= bounds.startAt &&
+        snapshot.t < bounds.endAt &&
+        (snapshot.qubicPriceUsd ?? 0) > 0,
+      )
+      .sort((a, b) => b.t - a.t)[0]?.qubicPriceUsd;
+    // The payout may arrive after the mining window closes, but the cost must
+    // remain attached to the epoch in which the rental actually ran. Keep the
+    // active and completed rows on their own epoch boundaries.
+    const spendBounds = bounds;
+    const providerEndAt = current ? Math.min(spendBounds.endAt, Date.now()) : spendBounds.endAt;
+    const providerCost = input.cloreSpendHistory?.reduce((sum, entry) => {
+      const overlap = Math.max(0, Math.min(entry.endAt, providerEndAt) - Math.max(entry.startAt, spendBounds.startAt));
+      const duration = Math.max(1, entry.endAt - entry.startAt);
+      return sum + entry.amountUsd * (overlap / duration);
+    }, 0);
+    const settledQubic = hasPayoutRecord ? payoutQubic : poolGain?.qubic;
     const revenueUsd = current
       ? input.currentRevenueUsd ?? poolGain?.gainsUsd ?? revenueFromSnapshots
-      : poolGain?.gainsUsd ?? revenueFromSnapshots;
+      : hasPayoutRecord
+        ? settledQubic && endPrice
+          ? settledQubic * endPrice
+          : 0
+        : poolGain?.qubic && poolGain.qubic > 0 && endPrice
+          ? poolGain.qubic * endPrice
+          : poolGain?.gainsUsd ?? revenueFromSnapshots;
     // The live dashboard supplies a value already scoped to the current
     // epoch. Do not subtract the previous cumulative snapshot again.
     // The provider ledger is the authoritative spend figure. When the
@@ -154,9 +240,39 @@ export function buildEpochPerformance(input: {
       input.currentCostUsd !== undefined
         ? Math.max(0, input.accountSpentUsd - input.currentCostUsd)
         : undefined;
-    const costUsd = current
-      ? input.currentCostUsd ?? costFromSnapshots
-      : previousEpochAccountCost ?? costFromSnapshots;
+    const sessionCost = input.sessions
+      ? input.sessions.reduce((sum, session) => {
+          if (session.status === 'pending') return sum;
+          const startedAt = session.termStart ?? session.createdAt;
+          const ended = session.status === 'cancelled' || session.status === 'expired';
+          const endedAt = ended
+            ? Math.min(
+                Date.now(),
+                session.cancelledAt ?? session.rentalEnd ?? session.termEnd ?? Date.now(),
+              )
+            : Date.now();
+          const startAt = Math.max(startedAt, bounds.startAt);
+          const endAt = Math.min(endedAt, bounds.endAt);
+          if (endAt <= startAt) return sum;
+          const dailyRate = session.pricePerDayUsd ?? 0;
+          const runningCost = dailyRate * ((endAt - startAt) / 86_400_000);
+          const creationFeeUsd =
+            session.creationFeeUsd ??
+            (session.currency === 'USD-Blockchain' ? session.creationFee ?? 0 : 0);
+          const creationFee =
+            startedAt >= bounds.startAt && startedAt < bounds.endAt
+              ? creationFeeUsd
+              : 0;
+          return sum + runningCost + creationFee;
+        }, 0)
+      : undefined;
+    const costUsd = providerCost !== undefined && providerCost > 0
+      ? providerCost
+      : sessionCost !== undefined
+        ? sessionCost
+      : current
+        ? input.currentCostUsd ?? costFromSnapshots
+        : previousEpochAccountCost ?? costFromSnapshots;
     return {
       epoch,
       startAt: bounds.startAt,
@@ -166,7 +282,7 @@ export function buildEpochPerformance(input: {
       costUsd,
       revenueUsd,
       profitUsd: revenueUsd - costUsd,
-      qubic: current ? input.currentQubic ?? poolGain?.qubic : poolGain?.qubic,
+      qubic: current ? input.currentQubic ?? poolGain?.qubic : settledQubic,
       sol: current ? input.currentSol ?? payoutSol : payoutSol,
       settled: !current && epoch < (input.currentEpoch ?? epoch),
     };

@@ -882,11 +882,22 @@ export interface AppSettings {
    * console and the client app can never disagree about what is on offer.
    */
   clientApp: ClientAppSettings;
+  /** Daily USD-Blockchain spend intervals exported from Clore Revenues & Spendings. */
+  cloreSpendHistory?: CloreSpendEntry[];
   /** The compute cluster this console can deploy packages to. */
   cluster?: ClusterSettings;
   /** Created for a first run so the UI can tell "not configured" from "failed". */
   createdAt: number;
   updatedAt: number;
+}
+
+export interface CloreSpendEntry {
+  /** Start of the provider's daily bucket, in milliseconds since epoch. */
+  startAt: number;
+  /** End of the provider's daily bucket, normally exactly 24 hours later. */
+  endAt: number;
+  /** Rental payments plus creation fees, excluding payment processing fees. */
+  amountUsd: number;
 }
 
 export interface AppState {

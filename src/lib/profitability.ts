@@ -369,7 +369,13 @@ export function rentalHours(session: RentalSession, now = Date.now()): number {
   if (!start) return 0;
 
   const ended = session.status === 'cancelled' || session.status === 'expired';
-  const end = ended ? session.cancelledAt ?? now : now;
+  // A provider-expired rental may not have a local `cancelledAt`, but Clore
+  // still gives us the actual billing end. Falling back straight to `now`
+  // would keep charging an expired order forever and make lifetime analytics
+  // disagree with the epoch cost allocation.
+  const end = ended
+    ? Math.min(now, session.cancelledAt ?? session.rentalEnd ?? session.termEnd ?? now)
+    : now;
 
   return Math.max(0, (end - start) / 3_600_000);
 }

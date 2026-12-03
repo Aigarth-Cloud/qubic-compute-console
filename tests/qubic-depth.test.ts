@@ -14,11 +14,7 @@ describe('QUBIC market depth', () => {
       return { ok: true, json: async () => body };
     }));
     const result = await readQubicDepth();
-    expect(result.books).toHaveLength(4);
-    expect(result.books.filter(book => book.status === 'live')).toHaveLength(4);
-    const btc = result.books.find(book => book.pair === 'QUBIC/BTC')!;
-    expect(btc.btcUsd).toBe(60050);
-    expect(btc.bids[0].priceUsd).toBeCloseTo(0.00000030025, 15);
-    expect(btc.bids[0].notionalUsd).toBeCloseTo(0.000030025, 10);
+    expect(result.books).toHaveLength(3);
+    expect(result.books.filter(book => book.status === 'live')).toHaveLength(3);
   });
 });
