@@ -33,6 +33,7 @@
   "src/app/api/setup/route.ts",
   "src/app/api/telemetry/electricity/route.ts",
   "src/app/api/trading/maria/route.ts",
+  "src/app/api/trading/maria/summary/route.ts",
   "src/app/api/trading/qubic-depth/route.ts",
   "src/app/api/trading/route.ts",
   "src/app/api/workers/route.ts",

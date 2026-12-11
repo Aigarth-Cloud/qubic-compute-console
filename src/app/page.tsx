@@ -50,6 +50,12 @@ const AMBER = 'rgb(var(--amber-500))';
 /** At most this many points are drawn, so a long window stays readable. */
 const MAX_POINTS = 60;
 
+interface MariaDashboardMetric {
+  call: { hour: number; side: 'up' | 'down' | 'skip' } | null;
+  accuracy: { checked: number; hits: number; rate: number } | null;
+  observedAt: number;
+}
+
 /**
  * The daily figure on a rig row.
  *
@@ -160,6 +166,7 @@ function QubicDashboardPage() {
     '/api/dashboard',
     { intervalMs: 15_000 },
   );
+  const maria = useApi<MariaDashboardMetric>('/api/trading/maria/summary', { intervalMs: 15_000 });
   const [range, setRange] = useState<Range>('24h');
   const [refreshingNow, setRefreshingNow] = useState(false);
 
@@ -475,7 +482,7 @@ function QubicDashboardPage() {
       ) : null}
 
       {/* The headline numbers. */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6">
         <StatCard
           label="Total balance"
           icon="wallet"
@@ -554,6 +561,17 @@ function QubicDashboardPage() {
             ) : undefined
           }
         />
+        <Link href="/trading" className="block" aria-label="Open BPP9000 Maria prediction and accuracy chart">
+          <StatCard
+            label="BPP9000 · this hour"
+            icon="analytics"
+            tone={maria.data?.call?.side === 'up' ? 'mint' : maria.data?.call?.side === 'down' ? 'danger' : 'amber'}
+            value={maria.error ? 'Unavailable' : maria.data?.call?.hour === Math.floor(Date.now() / 3_600_000) * 3_600_000 ? maria.data.call.side === 'up' ? '↑ UP' : maria.data.call.side === 'down' ? '↓ DOWN' : 'SKIP' : 'Waiting'}
+            delta={<><span className="text-lg font-bold text-ink-100">{maria.error || !maria.data?.accuracy?.checked ? '—' : `${maria.data.accuracy.rate.toFixed(1)}%`}</span><span>scored accuracy</span></>}
+            deltaTone="neutral"
+            footnote={maria.data?.accuracy ? `${maria.data.accuracy.hits} / ${maria.data.accuracy.checked} scored calls · view chart →` : 'Qubic Church sealed calls · view chart →'}
+          />
+        </Link>
       </div>
 
       {/* Earnings and the pool. */}
