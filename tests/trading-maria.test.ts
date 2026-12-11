@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { assessMariaTicket, parseMariaAccuracy, parseMariaCall, parseMariaHistory } from '../src/lib/trading/maria';
+import { assessMariaTicket, parseMariaAccuracy, parseMariaCall, parseMariaConfidence, parseMariaHistory } from '../src/lib/trading/maria';
 
 const hour = Date.UTC(2026, 11, 10, 19);
 const now = hour + 90_000;
@@ -49,5 +49,14 @@ describe('Maria hourly ticket', () => {
     const accuracy = parseMariaAccuracy({ ok: true, chain: { ok: true }, reset: { at: hour / 1000 }, stats: { checked: 30, hits: 17, last24: { checked: 23, hits: 12 } } });
     expect(accuracy).toMatchObject({ checked: 30, hits: 17, rate: 17 / 30 * 100, last24Checked: 23, last24Hits: 12, resetAt: hour });
     expect(parseMariaAccuracy({ ok: true, chain: { ok: true }, reset: { at: hour / 1000 }, stats: { checked: 2, hits: 3, last24: { checked: 1, hits: 1 } } })).toBeNull();
+  });
+
+  it('rates the published model record and colony alignment without treating it as win probability', () => {
+    const call = parseMariaCall(feed(row), now)!;
+    const aligned = feed({ ...row, net: 'colony 390 up / 210 down (65.0%) of 600 qualified; the call is the answer of the most accurate of the last 24 hours: MODEL, 20 of 24 right, its answer up;' });
+    expect(parseMariaConfidence(aligned, call)).toMatchObject({ level: 'high', modelHits: 20, modelChecked: 24, colonyAgree: true, colonyShare: 65 });
+    const split = feed({ ...row, net: 'colony 210 up / 390 down (65.0%) of 600 qualified; the call is the answer of the most accurate of the last 24 hours: MODEL, 20 of 24 right, its answer up;' });
+    expect(parseMariaConfidence(split, call)?.level).toBe('low');
+    expect(parseMariaConfidence(feed({ ...row, net: 'colony 390 up / 210 down; 20 of 24 right, its answer down' }), call)).toBeNull();
   });
 });

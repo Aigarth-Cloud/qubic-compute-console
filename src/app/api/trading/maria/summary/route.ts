@@ -1,5 +1,5 @@
 import { jsonError, jsonOk, withErrorHandling } from '@/lib/api';
-import { parseMariaAccuracy, parseMariaCall, readMariaFeed } from '@/lib/trading/maria';
+import { parseMariaAccuracy, parseMariaCall, parseMariaConfidence, readMariaFeed } from '@/lib/trading/maria';
 
 export const dynamic = 'force-dynamic';
 
@@ -12,6 +12,7 @@ export const GET = withErrorHandling(async () => {
   return jsonOk({
     call: call ? { hour: call.hour, side: call.side } : null,
     accuracy: parseMariaAccuracy(feed),
+    confidence: parseMariaConfidence(feed, call),
     observedAt: now,
   });
 });

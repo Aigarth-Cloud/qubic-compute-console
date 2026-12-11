@@ -50,6 +50,35 @@ export interface MariaAccuracy {
   resetAt: number;
 }
 
+/** A transparent strength indicator, not a calibrated chance of winning. */
+export interface MariaConfidence {
+  level: 'high' | 'medium' | 'low';
+  modelHits: number;
+  modelChecked: number;
+  colonyAgree: boolean;
+  colonyShare: number;
+}
+
+export function parseMariaConfidence(raw: unknown, call: MariaCall | null): MariaConfidence | null {
+  if (!call || call.side === 'skip' || !object(raw) || !Array.isArray(raw.hours)) return null;
+  const row = raw.hours.find(value => object(value) && number(value.hour) === call.hour / 1000);
+  if (!object(row) || row.side !== call.side || typeof row.net !== 'string') return null;
+  const record = row.net.match(/\b(\d+) of (\d+) right\b/);
+  const votes = row.net.match(/\bcolony (\d+) up \/ (\d+) down\b/);
+  const modelSide = row.net.match(/\bits answer (up|down)\b/);
+  if (!record || !votes || !modelSide || modelSide[1] !== call.side) return null;
+  const hits = Number(record[1]), checked = Number(record[2]);
+  const up = Number(votes[1]), down = Number(votes[2]);
+  if (!checked || hits > checked || up + down < 1) return null;
+  const matching = call.side === 'up' ? up : down;
+  const colonyShare = matching / (up + down) * 100;
+  const colonyAgree = matching > (call.side === 'up' ? down : up);
+  const rate = hits / checked;
+  const level = checked >= 20 && rate >= .75 && colonyShare >= 60 ? 'high'
+    : checked >= 12 && rate >= .6 && colonyAgree ? 'medium' : 'low';
+  return { level, modelHits: hits, modelChecked: checked, colonyAgree, colonyShare };
+}
+
 export function parseMariaAccuracy(raw: unknown): MariaAccuracy | null {
   if (!object(raw) || raw.ok !== true || !object(raw.chain) || raw.chain.ok !== true || !object(raw.stats) || !object(raw.stats.last24) || !object(raw.reset)) return null;
   const checked = number(raw.stats.checked), hits = number(raw.stats.hits);

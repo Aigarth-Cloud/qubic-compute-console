@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { PageHeader } from '@/components/console/PageHeader';
 import { Spinner } from '@/components/ui';
 import { apiFetch, useApi } from '@/lib/client/api';
-import type { MariaAccuracy, MariaCandle, MariaHistoryCall, MariaTicket } from '@/lib/trading/maria';
+import type { MariaAccuracy, MariaCandle, MariaConfidence, MariaHistoryCall, MariaTicket } from '@/lib/trading/maria';
 
 type DashboardData = MariaTicket & {
   account: { connected: boolean; balanceUsd: number | null; buyApproved: boolean | null; error: string | null } | null;
@@ -12,6 +12,7 @@ type DashboardData = MariaTicket & {
   history: MariaHistoryCall[];
   candles: MariaCandle[];
   accuracy: MariaAccuracy | null;
+  confidence: MariaConfidence | null;
 };
 
 const hourLabel = (value: number) => new Date(value).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'UTC', hour12: false });
@@ -86,6 +87,7 @@ export function MariaDashboard() {
   useEffect(() => { const timer = window.setInterval(() => setNow(Date.now()), 1000); return () => window.clearInterval(timer); }, []);
   const call = data?.call;
   const accuracy = data?.accuracy;
+  const confidence = data?.confidence;
   const training = data?.history.filter(item => accuracy && item.hour >= accuracy.resetAt && item.hour < accuracy.resetAt + 24 * 3_600_000 && item.side !== 'skip' && item.hit !== null) ?? [];
   const trainingHits = training.filter(item => item.hit).length;
   const currentCandle = call ? data?.candles.find(item => item.hour === call.hour) : null;
@@ -121,6 +123,7 @@ export function MariaDashboard() {
             <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3" aria-label={`Maria scored accuracy ${accuracy?.checked ? `${(accuracy.rate).toFixed(1)} percent, ${accuracy.hits} of ${accuracy.checked} calls right` : 'unavailable'}`}><p className="text-xs font-semibold uppercase tracking-widest text-amber-400">Maria accuracy</p><p className="mt-1 text-3xl font-bold text-ink-100">{accuracy?.checked ? `${accuracy.rate.toFixed(1)}%` : '—'}</p><p className="text-xs text-ink-300">{accuracy?.checked ? `${accuracy.hits} / ${accuracy.checked} scored calls` : 'Awaiting scored calls'}</p></div>
           </div>
           <p className="mt-5 max-w-2xl text-sm leading-relaxed text-ink-300">{call?.side === 'up' ? 'Maria predicts BTC will close this hour above its opening price.' : call?.side === 'down' ? 'Maria predicts BTC will close this hour below its opening price.' : call?.side === 'skip' ? 'Maria skipped this hour. There is no direction to score or trade.' : 'The next prediction will appear after Qubic Church seals this hour.'} {call?.side !== 'skip' && currentCandle ? `BTC is ${currentCandle.close >= currentCandle.open ? 'above' : 'below'} its opening price so far; the final result is known after the hour closes.` : ''}</p>
+          <div className="mt-4 rounded-xl border border-ink-700 bg-ink-950/40 px-4 py-3"><div className="flex flex-wrap items-center gap-2"><span className="text-xs font-semibold uppercase tracking-widest text-ink-400">Signal confidence</span><span className={`rounded-full px-2.5 py-1 text-xs font-bold uppercase ${confidence?.level === 'high' ? 'bg-mint-500/15 text-mint-300' : confidence?.level === 'medium' ? 'bg-amber-500/15 text-amber-400' : 'bg-ink-700 text-ink-300'}`}>{confidence?.level ?? 'Unavailable'}</span></div><p className="mt-2 text-xs leading-relaxed text-ink-400">{confidence ? `Chosen model: ${confidence.modelHits}/${confidence.modelChecked} recent calls right. Colony ${confidence.colonyAgree ? 'agrees' : 'differs'} (${confidence.colonyShare.toFixed(1)}% voted ${call?.side?.toUpperCase()}). This is a source-based heuristic, not a win probability.` : 'The source did not publish enough matching model evidence to rate this call.'}</p></div>
           <div className="mt-7 grid gap-3 border-t border-ink-700 pt-5 sm:grid-cols-3">
             <div><p className="text-xs text-ink-400">Seal time</p><p className="mt-1 font-medium text-ink-100">{call ? new Date(call.sealedAt).toLocaleTimeString(undefined, { timeZone: 'UTC', hour12: false }) + ' UTC' : '—'}</p></div>
             <div><p className="text-xs text-ink-400">Qubic epoch</p><p className="mt-1 font-medium text-ink-100">{call?.epoch ?? '—'}</p></div>
@@ -153,6 +156,7 @@ export function MariaDashboard() {
         </div>
         {selected && <p className="mt-3 text-sm leading-relaxed text-ink-300">At {new Date(selected.sealedAt).toLocaleTimeString(undefined, { timeZone: 'UTC', hour12: false })} UTC, Maria {selected.side === 'skip' ? 'made no call' : `called ${selected.side.toUpperCase()}`} for the {hourLabel(selected.hour)} UTC candle. {selected.side === 'skip' ? 'This hour does not count toward accuracy.' : selected.hit === null ? 'The hour has not been scored yet.' : `BTC ${selected.went === 'up' ? 'closed above' : 'closed below'} its open${selected.open != null && selected.close != null ? ` (${price(selected.open)} → ${price(selected.close)})` : selectedCandle ? ` (${price(selectedCandle.open)} → ${price(selectedCandle.close)})` : ''}, so the call ${selected.hit ? 'HIT' : 'MISSED'}.`}</p>}
       </section>
+
 
       <section className="rounded-2xl border border-ink-700 bg-ink-900 p-4 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-xl font-semibold text-ink-100">Recent sealed calls</h2><p className="mt-1 text-xs text-ink-400">Qubic Church scored record · training hours 1–24 excluded · skips and pending excluded</p></div><a href="https://qubic.church/bpp9000/maria" target="_blank" rel="noopener noreferrer" className="text-sm text-accent-300 underline">Qubic Church source ↗</a></div>
