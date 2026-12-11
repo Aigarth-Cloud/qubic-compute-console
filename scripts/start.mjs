@@ -88,7 +88,12 @@ function needsBuild() {
   const manifestFile = path.join(root, buildDir(), 'prerender-manifest.json');
   if (!fs.existsSync(buildFile) || !fs.existsSync(manifestFile)) return true;
   const buildTime = fs.statSync(buildFile).mtimeMs;
-  return newestSourceTime(path.join(root, 'src')) > buildTime;
+  const sourceTime = newestSourceTime(path.join(root, 'src'));
+  const configTime = ['next.config.ts', 'package.json', 'package-lock.json'].reduce((newest, file) => {
+    const full = path.join(root, file);
+    return fs.existsSync(full) ? Math.max(newest, fs.statSync(full).mtimeMs) : newest;
+  }, 0);
+  return Math.max(sourceTime, configTime) > buildTime;
 }
 
 if (!fs.existsSync(path.join(root, 'node_modules'))) {

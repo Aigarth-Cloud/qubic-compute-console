@@ -4,6 +4,7 @@ import { usePathname } from 'next/navigation';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 
 import { Sidebar } from '@/components/console/Sidebar';
+import { CoreUpdateNotice } from '@/components/console/CoreUpdateNotice';
 import { Icon } from '@/components/icons';
 import { isNavCollapsed, setNavCollapsed } from '@/lib/client/nav';
 
@@ -84,6 +85,7 @@ export function Shell({ children }: { children: ReactNode }) {
         </div>
 
         <main className="mx-auto w-full max-w-[1560px] flex-1 px-4 pb-14 pt-5 sm:px-6 lg:px-8">
+          {process.env.NEXT_PUBLIC_QRC_SURFACE !== 'advanced' && <CoreUpdateNotice />}
           {children}
         </main>
       </div>

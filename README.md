@@ -34,6 +34,8 @@ npm start
 
 `npm start` installs dependencies if they are missing, builds if there is no build, and serves the console on <http://127.0.0.1:3000>.
 
+When a newer Core revision appears on GitHub, a banner appears throughout the local console. It links to the source ZIP and explains the update steps. If you cloned the repository, stop the console, run `git pull --ff-only` in the project folder, then run `npm start` again. The launcher rebuilds changed source and configuration. If you installed from a ZIP, download the new source and keep your local `.env.local` and `.data` folder when moving to it. The banner checks GitHub every 15 minutes; a temporary GitHub outage does not claim that an update is available.
+
 The console binds to loopback because it holds a spendable API token and remote shell access. Opening it to a network is a deliberate decision, not a default. If you need to reach it from another machine, put an authenticating reverse proxy in front of it.
 
 For development with hot reload:

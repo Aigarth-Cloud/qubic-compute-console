@@ -372,4 +372,12 @@ html[data-nav-collapsed='true'] .console-rail .rail-toggle-icon {
   .animate-ping {
     animation: none !important;
   }
+
+  .maria-live-band { animation: none !important; }
 }
+
+@keyframes maria-breathe {
+  50% { opacity: .55; }
+}
+
+.maria-live-band { animation: maria-breathe 3s ease-in-out infinite; }

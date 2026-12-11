@@ -1,8 +1,16 @@
 import type { NextConfig } from 'next';
+import { execFileSync } from 'node:child_process';
+
+function buildRevision(): string {
+  if (process.env.QRC_SURFACE === 'advanced' || process.env.QRC_SURFACE === 'reastudio') return '';
+  try { return execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8', timeout: 2000 }).trim(); }
+  catch { return ''; }
+}
 
 const nextConfig: NextConfig = {
   distDir: '.next-core',
   reactStrictMode: true,
+  env: { NEXT_PUBLIC_QRC_BUILD_SHA: buildRevision() },
   // ssh2 is a native-ish node library: keep it out of the bundler.
   serverExternalPackages: ['ssh2'],
   eslint: {
