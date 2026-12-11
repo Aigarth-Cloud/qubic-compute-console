@@ -8,7 +8,7 @@ export async function GET() {
   try {
     const response = await fetch(`https://api.github.com/repos/${REPO}/commits/main`, {
       headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'qubic-rental-core' },
-      next: { revalidate: 900 },
+      cache: 'no-store',
       signal: AbortSignal.timeout(6000),
     });
     if (!response.ok) throw new Error('GitHub check failed');
@@ -20,7 +20,7 @@ export async function GET() {
     if (/^[a-f0-9]{40}$/.test(sha) && sha !== latest) {
       const comparison = await fetch(`https://api.github.com/repos/${REPO}/compare/${sha}...${latest}`, {
         headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'qubic-rental-core' },
-        next: { revalidate: 900 },
+        cache: 'no-store',
         signal: AbortSignal.timeout(6000),
       });
       if (comparison.ok) {
@@ -28,8 +28,8 @@ export async function GET() {
         available = typeof result === 'object' && result !== null && 'status' in result && result.status === 'ahead';
       }
     }
-    return NextResponse.json({ available, current: sha || null, latest, downloadUrl: `https://github.com/${REPO}/archive/${latest}.zip`, commitsUrl: `https://github.com/${REPO}/commits/main` }, { headers: { 'Cache-Control': 'private, max-age=900' } });
+    return NextResponse.json({ available, current: sha || null, latest, downloadUrl: `https://github.com/${REPO}/archive/${latest}.zip`, commitsUrl: `https://github.com/${REPO}/commits/main` }, { headers: { 'Cache-Control': 'no-store' } });
   } catch {
-    return NextResponse.json({ available: false, current: sha || null, latest: null, downloadUrl: null, commitsUrl: `https://github.com/${REPO}/commits/main` }, { headers: { 'Cache-Control': 'private, max-age=300' } });
+    return NextResponse.json({ available: false, current: sha || null, latest: null, downloadUrl: null, commitsUrl: `https://github.com/${REPO}/commits/main` }, { headers: { 'Cache-Control': 'no-store' } });
   }
 }
