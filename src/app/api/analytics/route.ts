@@ -62,6 +62,22 @@ export const GET = withErrorHandling(async (request: Request) => {
     startingBalanceUsd !== undefined && currentBalanceUsd !== undefined
       ? Math.max(0, startingBalanceUsd - currentBalanceUsd)
       : undefined;
+  const currentEpoch = dashboard.pool.epoch;
+  let liveEpochSpentUsd: number | undefined;
+  if (currentEpoch !== undefined && currentBalanceUsd !== undefined) {
+    const epochBalanceEpoch = state.settings.cloreEpochBalanceEpoch;
+    const epochStartingBalance = state.settings.cloreEpochStartingBalanceUsd;
+    if (epochBalanceEpoch === currentEpoch && epochStartingBalance !== undefined) {
+      liveEpochSpentUsd = Math.max(0, epochStartingBalance - currentBalanceUsd);
+    } else if (epochBalanceEpoch === undefined || epochBalanceEpoch !== currentEpoch) {
+      mutateState((current) => {
+        current.settings.cloreEpochBalanceEpoch = currentEpoch;
+        current.settings.cloreEpochStartingBalanceUsd = currentBalanceUsd;
+      });
+      state = readState();
+      liveEpochSpentUsd = 0;
+    }
+  }
 
   /**
    * The fleet-cumulative line is rebuilt over the whole history and only then
@@ -84,7 +100,7 @@ export const GET = withErrorHandling(async (request: Request) => {
     walletPayouts: state.walletPayouts,
     currentEpoch: dashboard.pool.epoch,
     currentProgress: dashboard.pool.epochProgress,
-    currentCostUsd: totals.currentEpochCostUsd,
+    currentCostUsd: liveEpochSpentUsd ?? totals.currentEpochCostUsd,
     currentRevenueUsd: totals.currentEpochRevenueUsd,
     currentQubic: totals.currentEpochQubicEarned,
     currentSol: totals.currentEpochSol,

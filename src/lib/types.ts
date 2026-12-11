@@ -580,6 +580,8 @@ export interface Worker {
   orderId: number;
   /** Jetski pool alias (pool.alias) used to identify this worker upstream. */
   alias: string;
+  /** Which mining product owns this worker. Existing records default to QUBIC. */
+  network?: 'qubic' | 'pearl';
   containerName: string;
   image: string;
   /**
@@ -595,6 +597,10 @@ export interface Worker {
   useGpu: boolean;
   useCpu: boolean;
   threads?: number;
+  /** GPU indices assigned to this miner; absent means all cards. */
+  gpuCards?: string;
+  /** Logical CPU ids pinned with taskset; absent means no affinity pin. */
+  cpuAffinity?: string;
   deployedAt?: number;
   stoppedAt?: number;
   lastCheckedAt?: number;
@@ -697,6 +703,10 @@ export interface Worker {
    * the rig rather than to the fleet.
    */
   telemetryHistory?: TelemetrySample[];
+  /** Integrated energy of reported GPUs, only across consecutive fresh readings. */
+  gpuEnergyKwh?: number;
+  /** Hours covered by the GPU energy integral; gaps are excluded. */
+  gpuEnergyObservedHours?: number;
 }
 
 /** One GPU, as the machine reports it. */
@@ -736,6 +746,10 @@ export interface TelemetrySample {
   vramPct?: number;
   /** The container's RAM as a percentage of the host's memory. */
   ramPct?: number;
+  /** Hottest reported GPU, in Celsius. */
+  gpuTempC?: number;
+  /** Sum of all reported GPU power draws; absent if any card omits power. */
+  gpuPowerW?: number;
 }
 
 export interface ResourceTelemetry {
@@ -851,10 +865,16 @@ export interface AppSettings {
   cloreStartingBalanceUsd?: number;
   /** Last successfully read USD-Blockchain balance, used when Clore throttles a read. */
   cloreLastBalanceUsd?: number;
+  /** Epoch whose opening Clore balance is being used for live spend accounting. */
+  cloreEpochBalanceEpoch?: number;
+  /** USD-Blockchain balance at the start of that epoch. */
+  cloreEpochStartingBalanceUsd?: number;
   /** Encrypted API keys for non-Clore GPU marketplaces. */
   providerApiKeys?: Partial<Record<ExternalProviderId, string>>;
   /** Qubic payout wallet address (public). */
   qubicWallet?: string;
+  /** Pearl payout/mining address (public). Kept separate from the QUBIC wallet. */
+  pearlWallet?: string;
   /** Currency used for orders. */
   currency: CloreCurrencyKey;
   /** Docker image requested for the rental. */
@@ -863,6 +883,8 @@ export interface AppSettings {
   workerAliasPrefix: string;
   /** Poll cadence for the monitoring engine (ms). */
   pollIntervalMs: number;
+  /** Operator supplied electricity assumptions by rental country code (USD/kWh). */
+  electricityRatesUsdPerKwh?: Record<string, number>;
   /** Auto-deploy the miner once a rental is confirmed. Off by default. */
   autoDeployMiner: boolean;
   /** Mining backends to enable on future miner deployments. */

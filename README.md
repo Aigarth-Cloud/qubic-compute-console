@@ -85,19 +85,21 @@ The console will not spend money, start mining, or enable auto-renewal without y
 | **Workers** | Rentals and miners: hash rate, SOL count, deploy and terminate |
 | **Telemetry** | What each miner is doing right now |
 | **Neural Observatory** | Live view of the Qubic network |
-| **BPP9000 Trading** | Live QUBIC order-book depth and a paper BTC research account |
+| **BPP9000 Trading** | Maria's live BTC calls, scored accuracy, a separate paper research account, and QUBIC market depth |
 | **Settings** | Credentials, auto-deploy, auto-terminate, mining mode |
 | **Setup** | The first-run wizard |
 
 ## BPP9000 Trading
 
-The **BPP9000 Trading** page has two views.
+The **BPP9000 Trading** page has three views.
+
+**BPP9000 / Maria** shows Qubic Church's sealed UP/DOWN call on the matching BTC spot hourly candle. The active candle has a gold LIVE frame; settled candles show hit or miss. The headline accuracy uses Qubic Church's scored record, excluding the first 24 training hours of the epoch, skipped calls, and pending hours. Core reads the public call feed and cannot access a wallet or place a Polymarket order.
 
 **QUBIC market** shows the live order book for QUBIC on MEXC, Gate, LBank and SafeTrade, and what a given amount would cost if you bought it on each venue.
 
-**BTC research** is a paper account. It follows the Qubic BPP9000 forward call, records what it saw before each forecast interval, and simulates the trade in a local account so you can see what the rule would have done. It reads public prices from Binance.
+**Paper research** is a separate simulated BTC futures account. Its signal source is selected in that view and is not Maria's sealed call.
 
-Nothing on that page can spend money. There is no order placement, no testnet key and no live key. The paper account lives in the local database and never leaves the machine. Set `QRC_TRADING_OWNER=none` in `.env.local` to keep the market view and drop the paper engine.
+Nothing on the Core BPP9000 page can spend money. The Core export contains no wallet account reader or Maria order endpoint. The paper account lives in the local database and never leaves the machine. Set `QRC_TRADING_OWNER=none` in `.env.local` to keep the public views and drop the paper engine.
 
 ## How the numbers are calculated
 
@@ -137,7 +139,7 @@ The pool's share counter restarts at every epoch rollover, so the console rebuil
 | Clore is called at most once per second |
 | SSH host keys are pinned: a changed key aborts the connection |
 | The token is encrypted at rest and never leaves the server |
-| The BPP9000 account is paper only and can never place an order |
+| The Core BPP9000 views are read-only or paper and cannot place an order |
 
 ## Docker
 

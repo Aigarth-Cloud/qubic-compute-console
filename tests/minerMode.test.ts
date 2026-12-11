@@ -27,6 +27,7 @@ describe('reading the pool a miner is on', () => {
 
     expect(parseModeFromConfig(pplns)).toBe('pplns');
     expect(parseModeFromConfig(solo)).toBe('solo');
+    expect(parseModeFromConfig(JSON.stringify({ ClientSettings: { poolAddress: 'wss://wps.qubic.li/ws', pps: true } }))).toBe('qli');
   });
 
   it('reads nothing out of a file that is missing or broken', () => {

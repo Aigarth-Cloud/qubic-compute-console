@@ -274,6 +274,9 @@ function QubicDashboardPage() {
   const activeSessions = data.sessions.filter((s) => s.session.status === 'active');
   const pendingSessions = data.sessions.filter((s) => s.session.status === 'pending');
   const rigs = [...pendingSessions, ...activeSessions];
+  const qliRigs = rigs.filter((view) => view.worker?.mode === 'qli');
+  const jetskiRigs = rigs.filter((view) => view.worker && view.worker.mode !== 'qli');
+  const qliGatewayBusy = qliRigs.some((view) => view.worker?.logLines?.some((line) => /gateway at capacity/i.test(line.text)));
 
   /**
    * What the running rigs add up to between them.
@@ -741,6 +744,25 @@ function QubicDashboardPage() {
         </Panel>
       </div>
 
+      {qliRigs.length > 0 ? (
+        <Panel title="Pool comparison" icon="pool">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="rounded-xl border border-ink-800 p-4">
+              <p className="text-[13px] font-semibold text-ink-100">Jetski PPLNS / SOLO</p>
+              <p className="mt-2 text-[12px] text-ink-400">{jetskiRigs.length} rigs · {hashRate(jetskiRigs.reduce((sum, view) => sum + (view.worker?.hashRate ?? 0), 0))}</p>
+              <p className="mt-1 text-[12px] text-ink-400">Pool-verified earnings appear in the rig rows below.</p>
+            </div>
+            <div className="rounded-xl border border-ink-800 p-4">
+              <p className="text-[13px] font-semibold text-ink-100">QLI PPS</p>
+              <p className="mt-2 text-[12px] text-ink-400">{qliRigs.length} rigs · {hashRate(qliRigs.reduce((sum, view) => sum + (view.worker?.hashRate ?? 0), 0))}</p>
+              <p className="mt-1 text-[12px] text-ink-400">Rewards await QLI pool verification. <a href="https://pool.qubic.li" target="_blank" rel="noopener noreferrer" className="text-accent-400 underline">Check QLI pool</a>.</p>
+              {qliGatewayBusy ? <p className="mt-2 text-[12px] text-amber-400">QLI trainer gateway is at capacity; this rig may not receive work.</p> : null}
+            </div>
+          </div>
+          <p className="mt-3 text-[11px] text-ink-500">Wallet earnings and profit above include Jetski rewards and all rental costs. QLI rewards are excluded until verified, so profit is incomplete while QLI is mining.</p>
+        </Panel>
+      ) : null}
+
       {/* The rigs, and what each of them is earning. */}
       <Panel
         title="Your rigs"
@@ -905,10 +927,10 @@ function QubicDashboardPage() {
                       </span>
                     </Td>
                     <Td className="whitespace-nowrap">
-                      <span className="tabular">{compact(worker?.solPerHour)}</span>
+                      <span className="tabular">{worker?.mode === 'qli' ? '—' : compact(worker?.solPerHour)}</span>
                     </Td>
                     <Td className="whitespace-nowrap text-right">
-                      {mining ? (
+                      {mining && worker?.mode !== 'qli' ? (
                         <>
                           <span className="tabular font-medium text-ink-100">
                             {compact(profitability.qubicEarned)}
@@ -920,7 +942,7 @@ function QubicDashboardPage() {
                       )}
                     </Td>
                     <Td className="whitespace-nowrap text-right">
-                      {mining ? (
+                      {mining && worker?.mode !== 'qli' ? (
                         <>
                           <span className="tabular font-medium text-ink-100">
                             {usd(profitability.revenueUsdToDate)}
@@ -937,7 +959,7 @@ function QubicDashboardPage() {
                       )}
                     </Td>
                     <Td className="whitespace-nowrap text-right">
-                      {mining ? (
+                      {mining && worker?.mode !== 'qli' ? (
                         <>
                           <span
                             className={`tabular font-medium ${

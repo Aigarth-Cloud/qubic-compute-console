@@ -3,6 +3,7 @@ import { readTradingState, recordSignal, runPaperCycle, tradingFailure, tradingS
 
 const BINANCE = 'https://fapi.binance.com';
 const REPORT = 'https://report.qubic.tools/v1/btc';
+const POLYMARKET = 'https://gamma-api.polymarket.com/events?slug=';
 async function getJson(url: string, timeoutMs = 12_000): Promise<unknown> {
   const response = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(timeoutMs) });
   if (!response.ok) throw new Error(`${new URL(url).hostname} returned HTTP ${response.status}`);
@@ -12,7 +13,7 @@ async function getJson(url: string, timeoutMs = 12_000): Promise<unknown> {
 function isObject(value: unknown): value is Record<string, unknown> { return !!value && typeof value === 'object' && !Array.isArray(value); }
 function number(value: unknown): number { if (value === null || value === undefined || value === '' || typeof value === 'boolean') throw new Error('Missing upstream numeric field'); const n = Number(value); if (!Number.isFinite(n)) throw new Error('Invalid upstream numeric field'); return n; }
 
-async function observeReport(): Promise<boolean> {
+async function _observeReport(): Promise<boolean> {
   const reportRaw = await getJson(REPORT, 25_000);
   if (!isObject(reportRaw)) throw new Error('Malformed BPP9000 relay response');
   const observedAt = Date.now();
@@ -35,6 +36,49 @@ async function observeReport(): Promise<boolean> {
   // eligible even though this particular poll is late. Its immutable firstSeenAt
   // and decision settle that; a newly seen late call is rejected by paper.ts.
   if (!sourceHealthy || !fresh) throw new Error(decision);
+  return true;
+}
+
+async function observePolymarket(): Promise<boolean> {
+  const observedAt = Date.now();
+  const hour = 3_600_000;
+  const nextBoundary = Math.floor(observedAt / hour + 1) * hour;
+  const targetAt = nextBoundary + hour;
+  const slotStart = nextBoundary;
+  const slots = await Promise.all(Array.from({ length: 4 }, (_, index) => {
+    const slotAt = slotStart + index * 15 * 60_000;
+    return getJson(`${POLYMARKET}btc-updown-15m-${Math.floor(slotAt / 1000)}`);
+  }));
+  const parsed = slots.map((raw, index) => {
+    const event = Array.isArray(raw) ? raw.find(isObject) : raw;
+    const markets = isObject(event) && Array.isArray(event.markets) ? event.markets : [];
+    const market = markets.find(isObject);
+    if (!market) throw new Error(`Malformed Polymarket BTC market at 15m slot ${index + 1}`);
+    if (market.active !== true || market.closed === true) throw new Error('Polymarket BTC market is not active');
+    const outcomes = JSON.parse(String(market.outcomes ?? '[]')) as unknown;
+    const prices = JSON.parse(String(market.outcomePrices ?? '[]')) as unknown;
+    if (!Array.isArray(outcomes) || !Array.isArray(prices) || outcomes.length !== 2 || prices.length !== 2) throw new Error('Polymarket BTC probabilities unavailable');
+    if (outcomes.some(value => /don't know|unknown|idk/i.test(String(value)))) return null;
+    const upIndex = outcomes.findIndex(value => String(value).toLowerCase() === 'up');
+    const downIndex = outcomes.findIndex(value => String(value).toLowerCase() === 'down');
+    if (upIndex < 0 || downIndex < 0) throw new Error('Polymarket BTC outcomes unavailable');
+    const up = number(prices[upIndex]), down = number(prices[downIndex]);
+    if (up < 0 || up > 1 || down < 0 || down > 1) throw new Error('Invalid Polymarket BTC probabilities');
+    const publishedAt = Date.parse(String(market.createdAt ?? ''));
+    if (!Number.isFinite(publishedAt) || publishedAt >= observedAt) throw new Error('Polymarket BTC market publication time is invalid');
+    return { slotAt: slotStart + index * 15 * 60_000, publishedAt, up, down, slug: String(market.slug), question: String(market.question) };
+  });
+  if (parsed.some(market => market === null) || parsed.length !== 4) return false;
+  const validMarkets = parsed as Array<NonNullable<(typeof parsed)[number]>>;
+  const up = validMarkets.reduce((sum, market) => sum + market.up, 0) / validMarkets.length;
+  const down = validMarkets.reduce((sum, market) => sum + market.down, 0) / validMarkets.length;
+  const direction = up >= down ? 'LONG' : 'SHORT';
+  const decision = `Polymarket hourly call: ${direction} from ${parsed.length} BTC 15m markets (Up ${(up * 100).toFixed(1)}% / Down ${(down * 100).toFixed(1)}%)`;
+  const source = `${POLYMARKET}${validMarkets[0].slug}`;
+  updateTradingSignalAt(observedAt);
+  recordSignal({ id: `polymarket-btc-hour:${targetAt}`, source, direction, targetAt,
+    publishedAt: Math.min(...validMarkets.map(market => market.publishedAt)), firstSeenAt: observedAt, verified: false,
+    decision, raw: JSON.stringify({ targetAt, markets: validMarkets, aggregate: { up, down } }) });
   return true;
 }
 
@@ -79,11 +123,11 @@ export async function synchronizeTrading(): Promise<void> {
   updateTradingMarket({ marketAt: Date.now(), mark, filters, candles });
 
   let signalAvailable = true;
-  try { signalAvailable = await observeReport(); globalThis.__qrcTradingSourceFailures = 0; }
+  try { signalAvailable = await observePolymarket(); globalThis.__qrcTradingSourceFailures = 0; }
   catch (error) {
     signalAvailable = false;
     globalThis.__qrcTradingSourceFailures = (globalThis.__qrcTradingSourceFailures ?? 0) + 1;
-    const message = error instanceof Error ? error.message : 'BPP9000 relay unavailable';
+    const message = error instanceof Error ? error.message : 'Polymarket BTC hourly feed unavailable';
     tradingSourceIssue(message, globalThis.__qrcTradingSourceFailures >= 3);
   }
   if (tradingOwner() !== 'none') {

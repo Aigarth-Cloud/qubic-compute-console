@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   appendTelemetrySample,
   buildTelemetryCommand,
+  gpuEnergyInterval,
   parseTelemetry,
   telemetrySample,
   TELEMETRY_HISTORY_LIMIT,
@@ -157,6 +158,8 @@ describe('the rolling history', () => {
     // The machine's RAM in use: 64,019 MB total less 60,324 MB free is
     // 3,695 MB, about 5.8% of the host's memory.
     expect(sample.ramPct).toBeCloseTo(5.77, 1);
+    expect(sample.gpuTempC).toBe(52);
+    expect(sample.gpuPowerW).toBe(64.33);
   });
 
   it('leaves out what the machine did not report', () => {
@@ -167,6 +170,22 @@ describe('the rolling history', () => {
     expect(sample.vramPct).toBeUndefined();
     expect(sample.ramPct).toBeUndefined();
     expect(sample.cpuPct).toBeUndefined();
+    expect(sample.gpuPowerW).toBeUndefined();
+  });
+
+  it('sums all card watts and tracks the hottest card', () => {
+    const reading = parseTelemetry('GPU=0|RTX 5090|80|100|1000|62|300\nGPU=1|RTX 5090|70|100|1000|71|250', 1000)!;
+    expect(telemetrySample(reading)).toMatchObject({ gpuTempC: 71, gpuPowerW: 550 });
+    const incomplete = parseTelemetry('GPU=0|RTX 5090|80|100|1000|62|300\nGPU=1|RTX 5090|70|100|1000|71|[N/A]', 1000)!;
+    expect(telemetrySample(incomplete).gpuPowerW).toBeUndefined();
+  });
+
+  it('integrates watt readings into kWh and excludes long or missing intervals', () => {
+    const first = { t: 0, gpuPowerW: 200 };
+    const second = { t: 60_000, gpuPowerW: 400 };
+    expect(gpuEnergyInterval(first, second)).toEqual({ kwh: 0.005, hours: 1 / 60 });
+    expect(gpuEnergyInterval(second, { t: 12 * 60_000, gpuPowerW: 400 })).toEqual({ kwh: 0, hours: 0 });
+    expect(gpuEnergyInterval(first, { t: 60_000 })).toEqual({ kwh: 0, hours: 0 });
   });
 
   it('keeps the newest readings and drops the oldest', () => {

@@ -278,6 +278,8 @@ function percent(part: number, whole: number): number | undefined {
 export function telemetrySample(telemetry: ResourceTelemetry): TelemetrySample {
   const usedVram = telemetry.gpus.reduce((total, gpu) => total + (gpu.memoryUsedMb ?? 0), 0);
   const totalVram = telemetry.gpus.reduce((total, gpu) => total + (gpu.memoryTotalMb ?? 0), 0);
+  const temperatures = telemetry.gpus.map((gpu) => gpu.temperatureC).filter((value): value is number => value !== undefined);
+  const power = telemetry.gpus.map((gpu) => gpu.powerW);
 
   return {
     t: telemetry.at,
@@ -295,7 +297,26 @@ export function telemetrySample(telemetry: ResourceTelemetry): TelemetrySample {
             telemetry.memory.totalMb,
           )
         : undefined,
+    gpuTempC: temperatures.length ? Math.max(...temperatures) : undefined,
+    gpuPowerW: power.length && power.every((value) => value !== undefined && value >= 0)
+      ? power.reduce<number>((total, value) => total + (value ?? 0), 0)
+      : undefined,
   };
+}
+
+/**
+ * Integrate reported GPU watts between two nearby readings. A long outage is
+ * an unknown interval, not permission to assume the old wattage continued.
+ */
+export function gpuEnergyInterval(previous: TelemetrySample | undefined, next: TelemetrySample): {
+  kwh: number;
+  hours: number;
+} {
+  if (previous?.gpuPowerW === undefined || next.gpuPowerW === undefined) return { kwh: 0, hours: 0 };
+  const elapsedMs = next.t - previous.t;
+  if (elapsedMs <= 0 || elapsedMs > 10 * 60_000) return { kwh: 0, hours: 0 };
+  const hours = elapsedMs / 3_600_000;
+  return { kwh: ((previous.gpuPowerW + next.gpuPowerW) / 2 / 1000) * hours, hours };
 }
 
 /**

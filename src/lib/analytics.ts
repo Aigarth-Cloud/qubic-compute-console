@@ -263,16 +263,35 @@ export function buildEpochPerformance(input: {
             startedAt >= bounds.startAt && startedAt < bounds.endAt
               ? creationFeeUsd
               : 0;
-          return sum + runningCost + creationFee;
+          const modeledCost = runningCost + creationFee;
+          // For finished orders Clore gives us the actual amount charged.
+          // Use it as a ceiling: a rental that expired early must not be
+          // charged for the unused remainder of its advertised term.
+          const actualSpend =
+            ended && session.currency === 'USD-Blockchain' &&
+            typeof session.spend === 'number' && Number.isFinite(session.spend) &&
+            session.spend >= 0
+              ? session.spend
+              : undefined;
+          return sum + (actualSpend === undefined ? modeledCost : Math.min(modeledCost, actualSpend));
         }, 0)
       : undefined;
-    const costUsd = providerCost !== undefined && providerCost > 0
-      ? providerCost
-      : sessionCost !== undefined
-        ? sessionCost
-      : current
-        ? input.currentCostUsd ?? costFromSnapshots
-        : previousEpochAccountCost ?? costFromSnapshots;
+    // The exported Clore spend ledger can lag the live order records.  When
+    // it only covers a small fraction of a completed epoch, using it would
+    // make a full rental look like a few dollars of spend.  The epoch-scoped
+    // rental calculation is the better fallback in that case.
+    const providerLedgerLooksIncomplete =
+      providerCost !== undefined &&
+      sessionCost !== undefined &&
+      sessionCost > 0 &&
+      providerCost < sessionCost * 0.75;
+    const costUsd = current
+      ? input.currentCostUsd ?? sessionCost ?? providerCost ?? costFromSnapshots
+      : providerCost !== undefined && providerCost > 0 && !providerLedgerLooksIncomplete
+        ? providerCost
+        : sessionCost !== undefined
+          ? sessionCost
+          : previousEpochAccountCost ?? costFromSnapshots;
     return {
       epoch,
       startAt: bounds.startAt,

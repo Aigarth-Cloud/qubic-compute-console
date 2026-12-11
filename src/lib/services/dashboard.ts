@@ -387,6 +387,7 @@ export function buildSetupStatus(): {
   hasApiKey: boolean;
   hasWallet: boolean;
   wallet?: string;
+  pearlWallet?: string;
   apiKeyFingerprint?: string;
   currency: string;
   pollIntervalMs: number;
@@ -418,6 +419,7 @@ export function buildSetupStatus(): {
     hasApiKey: Boolean(apiKey),
     hasWallet: Boolean(state.settings.qubicWallet),
     wallet: state.settings.qubicWallet,
+    pearlWallet: state.settings.pearlWallet,
     apiKeyFingerprint: apiKey ? `${apiKey.slice(0, 4)}...${apiKey.slice(-4)}` : undefined,
     currency: state.settings.currency,
     pollIntervalMs: state.settings.pollIntervalMs,

@@ -92,6 +92,7 @@ export const PATCH = withErrorHandling(async (request: Request) => {
       state.settings.pinHostKeys = input.pinHostKeys;
     }
     if (input.qubicWallet) state.settings.qubicWallet = input.qubicWallet;
+    if (input.pearlWallet) state.settings.pearlWallet = input.pearlWallet.toLowerCase();
 
     // The compute cluster's keys are secrets, so they are stored encrypted
     // like the Clore token rather than in the clear.

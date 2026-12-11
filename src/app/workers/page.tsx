@@ -236,7 +236,7 @@ export default function WorkersPage() {
               <span className="text-ink-400">≈ {Math.round((activeSessions.length ? totals.runningWorkers / activeSessions.length : 0) * 100)}% mining</span>
             }
             deltaTone="neutral"
-            footnote="running means the pool has seen the worker"
+            footnote="Jetski pool activity or measured QLI mining rate"
             chart={
               knownWorkers.length ? (
                 <BarSpark
@@ -401,6 +401,9 @@ function DeployForm({
   const [mode, setMode] = useState<'pplns' | 'solo' | 'qli'>('pplns');
   const [useGpu, setUseGpu] = useState(true);
   const [useCpu, setUseCpu] = useState(true);
+  const [gpuCards, setGpuCards] = useState('');
+  const [cpuAffinity, setCpuAffinity] = useState('');
+  const [threads, setThreads] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [warnings, setWarnings] = useState<string[]>([]);
@@ -437,6 +440,9 @@ function DeployForm({
           mode,
           useGpu,
           useCpu,
+          gpuCards: gpuCards.trim() || undefined,
+          cpuAffinity: cpuAffinity.trim() || undefined,
+          threads: threads.trim() ? Number(threads) : undefined,
           approved: true,
         },
       });
@@ -507,6 +513,16 @@ function DeployForm({
             </p>
           </div>
         </Field>
+      </div>
+
+      <div className="rounded-xl border border-ink-800 bg-ink-950/40 p-3">
+        <p className="text-[11px] font-semibold text-ink-200">Optional hybrid reservation · Jetski standalone miner</p>
+        <p className="mt-1 text-[11px] text-ink-500">On a two-GPU rental, reserve one card and half the logical CPUs for mining. The other card and CPUs are available for compute jobs after the worker passes its own resource checks.</p>
+        <div className="mt-3 grid gap-3 sm:grid-cols-3">
+          <Field label="Miner GPU indices" htmlFor="gpuCards" hint="Example: 0 (leave 1 for jobs)"><TextInput id="gpuCards" value={gpuCards} onChange={(event) => setGpuCards(event.target.value)} placeholder="All GPUs" /></Field>
+          <Field label="Miner CPU affinity" htmlFor="cpuAffinity" hint="Example: 0-15"><TextInput id="cpuAffinity" value={cpuAffinity} onChange={(event) => setCpuAffinity(event.target.value)} placeholder="No pin" /></Field>
+          <Field label="Miner CPU threads" htmlFor="minerThreads" hint="No more than reserved CPUs"><TextInput id="minerThreads" type="number" min="1" value={threads} onChange={(event) => setThreads(event.target.value)} placeholder="Auto" /></Field>
+        </div>
       </div>
 
       {warnings.map((warning) => (
@@ -698,14 +714,14 @@ function _WorkerPanel({
                 ) : null}
               </KeyValue>
               <KeyValue label="Pool shares">
-                {compact(worker.poolSol ?? worker.solutions)}
+                {worker.mode === 'qli' ? 'Awaiting QLI pool data' : compact(worker.poolSol ?? worker.solutions)}
               </KeyValue>
               <KeyValue label="Shares mined (all epochs)">
-                {compact(worker.solEarnedTotal ?? worker.poolSol ?? worker.solutions)}
+                {worker.mode === 'qli' ? '—' : compact(worker.solEarnedTotal ?? worker.poolSol ?? worker.solutions)}
               </KeyValue>
-              <KeyValue label="QUBIC mined">{compact(worker.qubicEarned)}</KeyValue>
-              <KeyValue label="Shares / hour (recent)">{compact(worker.solPerHour)}</KeyValue>
-              <KeyValue label="Shares / hour (average)">{compact(solPerHourAvg)}</KeyValue>
+              <KeyValue label="QUBIC mined">{worker.mode === 'qli' ? 'Awaiting QLI pool data' : compact(worker.qubicEarned)}</KeyValue>
+              <KeyValue label="Shares / hour (recent)">{worker.mode === 'qli' ? '—' : compact(worker.solPerHour)}</KeyValue>
+              <KeyValue label="Shares / hour (average)">{worker.mode === 'qli' ? '—' : compact(solPerHourAvg)}</KeyValue>
             </div>
 
             {/* The pool a rig mines on. Switching it restarts the client with

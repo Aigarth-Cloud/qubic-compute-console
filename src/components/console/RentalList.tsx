@@ -344,10 +344,10 @@ function RentalPanel({
                 {worker.hashRate ? `${compact(worker.hashRate)} H/s` : '-'}
                 {worker.hashRateKind ? <span className="ml-1 text-ink-500">{worker.hashRateKind}</span> : null}
               </KeyValue>
-              <KeyValue label="Pool shares">{compact(worker.poolSol ?? worker.solutions)}</KeyValue>
-              <KeyValue label="Shares / hour">{compact(worker.solPerHour)}</KeyValue>
-              <KeyValue label="Average / hour">{compact(view.profitability.solPerHourAvg)}</KeyValue>
-              <KeyValue label="QUBIC mined">{compact(worker.qubicEarned)}</KeyValue>
+              <KeyValue label="Pool shares">{worker.mode === 'qli' ? 'Awaiting QLI pool data' : compact(worker.poolSol ?? worker.solutions)}</KeyValue>
+              <KeyValue label="Shares / hour">{worker.mode === 'qli' ? '—' : compact(worker.solPerHour)}</KeyValue>
+              <KeyValue label="Average / hour">{worker.mode === 'qli' ? '—' : compact(view.profitability.solPerHourAvg)}</KeyValue>
+              <KeyValue label="QUBIC mined">{worker.mode === 'qli' ? 'Awaiting QLI pool data' : compact(worker.qubicEarned)}</KeyValue>
               <KeyValue label="Last pool contact">
                 {worker.lastPoolSeen ? relativeTime(Date.parse(worker.lastPoolSeen)) : '-'}
               </KeyValue>

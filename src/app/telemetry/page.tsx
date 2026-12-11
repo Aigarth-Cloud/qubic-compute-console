@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 
 import { BarChart, Donut, LineChart, Sparkline } from '@/components/charts';
 import type { Series } from '@/components/charts';
@@ -9,7 +9,7 @@ import { PageSkeleton } from '@/components/console/PageSkeleton';
 import { Icon } from '@/components/icons';
 import { ModeTag } from '@/components/modeTag';
 import { Badge, Button, Callout, EmptyState, Panel, Spinner } from '@/components/ui';
-import { relativeTime, usd, useApi } from '@/lib/client/api';
+import { apiFetch, relativeTime, usd, useApi } from '@/lib/client/api';
 import type {
   DashboardPayload,
   ResourceTelemetry,
@@ -56,6 +56,56 @@ interface Rig {
   solPerHour?: number;
   solutions?: number;
   lastActivityAt?: number;
+  country?: string;
+  gpuEnergyKwh?: number;
+  gpuEnergyObservedHours?: number;
+}
+
+function ElectricityRate({ country, savedRate, onSaved }: {
+  country: string;
+  savedRate?: number;
+  onSaved: () => Promise<void>;
+}) {
+  const [draft, setDraft] = useState(savedRate?.toString() ?? '');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => setDraft(savedRate?.toString() ?? ''), [savedRate]);
+
+  async function save() {
+    const value = draft.trim() === '' ? null : Number(draft);
+    if (value !== null && (!Number.isFinite(value) || value < 0 || value > 10)) {
+      setError('Enter a rate from 0 to 10 USD/kWh.');
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    try {
+      await apiFetch('/api/telemetry/electricity', {
+        method: 'PATCH', json: { country, usdPerKwh: value },
+      });
+      await onSaved();
+    } catch (caught) {
+      setError((caught as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="rounded-lg border border-ink-800 p-3">
+      <label htmlFor={`electricity-${country}`} className="block text-[11px] font-medium text-ink-300">
+        {country} electricity rate · USD/kWh
+      </label>
+      <div className="mt-1.5 flex gap-2">
+        <input id={`electricity-${country}`} type="number" min="0" max="10" step="0.001"
+          value={draft} onChange={(event) => setDraft(event.target.value)}
+          onKeyDown={(event) => { if (event.key === 'Enter') void save(); }}
+          placeholder="Enter host rate" className="min-w-0 flex-1 rounded-lg border border-ink-700 bg-ink-950 px-2.5 py-1.5 text-[12px] text-ink-100" />
+        <Button onClick={() => void save()} disabled={saving}>{saving ? 'Saving' : 'Save'}</Button>
+      </div>
+      {error ? <p className="mt-1 text-[11px] text-rose-400">{error}</p> : null}
+    </div>
+  );
 }
 
 type RigHealth = 'healthy' | 'idle' | 'throttled' | 'stale' | 'attention';
@@ -99,6 +149,11 @@ function average(values: Array<number | undefined>): number | undefined {
   const reported = values.filter((value): value is number => value !== undefined);
   if (reported.length === 0) return undefined;
   return reported.reduce((total, value) => total + value, 0) / reported.length;
+}
+
+function totalGpuPower(telemetry: ResourceTelemetry): number | undefined {
+  if (!telemetry.gpus.length || telemetry.gpus.some((gpu) => gpu.powerW === undefined)) return undefined;
+  return telemetry.gpus.reduce((total, gpu) => total + (gpu.powerW ?? 0), 0);
 }
 
 /** A share of a whole, as a percentage. */
@@ -184,6 +239,7 @@ export default function TelemetryPage() {
     '/api/dashboard',
     { intervalMs: 15_000 },
   );
+  const electricity = useApi<{ rates: Record<string, number> }>('/api/telemetry/electricity');
 
   /**
    * The rigs that are still rented and have reported in.
@@ -211,10 +267,14 @@ export default function TelemetryPage() {
         solPerHour: worker.solPerHour,
         solutions: worker.solutions,
         lastActivityAt: worker.lastActivityAt,
+        country: view.session.specs?.net?.cc?.toUpperCase(),
+        gpuEnergyKwh: worker.gpuEnergyKwh,
+        gpuEnergyObservedHours: worker.gpuEnergyObservedHours,
       });
     }
     return out;
   }, [data]);
+  const countries = [...new Set(rigs.map((rig) => rig.country).filter((country): country is string => Boolean(country)))].sort();
 
   /** The fleet's capacity, and how much of it is free. */
   const fleet = useMemo(() => {
@@ -493,6 +553,31 @@ export default function TelemetryPage() {
             </div>
           </Panel>
 
+          <Panel title="GPU temperature and energy" icon="activity" eyebrow="measured at the rentals">
+            <div className="grid gap-3 sm:grid-cols-3">
+              <div><p className="text-[11px] text-ink-500">Reported GPU power now</p><p className="tabular mt-1 text-xl font-semibold text-ink-100">
+                {rigs.some((rig) => totalGpuPower(rig.telemetry) !== undefined)
+                  ? `${Math.round(rigs.reduce((sum, rig) => sum + (totalGpuPower(rig.telemetry) ?? 0), 0))} W`
+                  : 'Not reported'}
+              </p></div>
+              <div><p className="text-[11px] text-ink-500">Measured GPU energy</p><p className="tabular mt-1 text-xl font-semibold text-ink-100">
+                {rigs.reduce((sum, rig) => sum + (rig.gpuEnergyKwh ?? 0), 0).toFixed(3)} kWh
+              </p></div>
+              <div><p className="text-[11px] text-ink-500">Estimated GPU electricity cost</p><p className="tabular mt-1 text-xl font-semibold text-ink-100">
+                {rigs.every((rig) => rig.gpuEnergyKwh === undefined || (rig.country && electricity.data?.rates[rig.country] !== undefined))
+                  ? usd(rigs.reduce((sum, rig) => sum + (rig.gpuEnergyKwh ?? 0) * (rig.country ? electricity.data?.rates[rig.country] ?? 0 : 0), 0))
+                  : 'Set all rates'}
+              </p></div>
+            </div>
+            <p className="mt-3 text-[11px] leading-relaxed text-ink-500">
+              Energy starts accumulating from the first two power readings and excludes gaps over 10 minutes. NVIDIA reports GPU board power only; CPU, memory, cooling and power supply losses are not measured. Clore rental charges are separate. Enter the host&apos;s actual electricity rate for a cost estimate.
+            </p>
+            {countries.length ? <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+              {countries.map((country) => <ElectricityRate key={country} country={country}
+                savedRate={electricity.data?.rates[country]} onSaved={electricity.reload} />)}
+            </div> : <p className="mt-2 text-[11px] text-ink-500">Rental country unavailable; an electricity rate cannot be assigned.</p>}
+          </Panel>
+
           {/* The fleet over time, and the one rig that is sitting idle. */}
           <div className="grid gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
             <Panel
@@ -564,6 +649,15 @@ export default function TelemetryPage() {
                 const diskUsedPct = t.disk?.totalMb
                   ? (t.disk.usedMb / t.disk.totalMb) * 100
                   : undefined;
+                const gpuPowerW = totalGpuPower(t);
+                const hottestGpuC = t.gpus.length
+                  ? Math.max(...t.gpus.map((card) => card.temperatureC ?? Number.NEGATIVE_INFINITY))
+                  : Number.NEGATIVE_INFINITY;
+                const rate = rig.country ? electricity.data?.rates[rig.country] : undefined;
+                const temperatureHistory = rig.history.map((sample) => sample.gpuTempC)
+                  .filter((value): value is number => value !== undefined);
+                const powerHistory = rig.history.map((sample) => sample.gpuPowerW)
+                  .filter((value): value is number => value !== undefined);
 
                 return (
                   <div key={rig.orderId} className="panel p-4">
@@ -588,13 +682,26 @@ export default function TelemetryPage() {
                       <p className="truncate text-[12.5px] font-medium text-ink-200">
                         {gpu ? gpu.name : 'no GPU reported'}
                       </p>
-                      {gpu?.temperatureC !== undefined ? (
+                      {Number.isFinite(hottestGpuC) || gpuPowerW !== undefined ? (
                         <p className="tabular shrink-0 text-[11.5px] text-ink-400">
-                          {gpu.temperatureC}°C
-                          {gpu.powerW !== undefined ? ` · ${gpu.powerW} W` : ''}
+                          {Number.isFinite(hottestGpuC) ? `${hottestGpuC}°C max` : 'Temperature unavailable'}
+                          {gpuPowerW !== undefined ? ` · ${gpuPowerW.toFixed(1)} W GPU` : ''}
                         </p>
                       ) : null}
                     </div>
+
+                    <div className="mt-3 grid grid-cols-2 gap-2 rounded-lg border border-ink-800 bg-ink-950/40 p-2.5 text-[11px]">
+                      <div><p className="text-ink-500">GPU energy measured</p><p className="tabular mt-0.5 text-ink-100">{(rig.gpuEnergyKwh ?? 0).toFixed(3)} kWh</p></div>
+                      <div><p className="text-ink-500">Electricity estimate</p><p className="tabular mt-0.5 text-ink-100">{rate === undefined ? 'Set country rate' : usd((rig.gpuEnergyKwh ?? 0) * rate)}</p></div>
+                      <div><p className="text-ink-500">At current GPU draw</p><p className="tabular mt-0.5 text-ink-100">{gpuPowerW === undefined ? 'Not reported' : `${(gpuPowerW * 24 / 1000).toFixed(2)} kWh/day`}</p></div>
+                      <div><p className="text-ink-500">GPU cost at current draw</p><p className="tabular mt-0.5 text-ink-100">{gpuPowerW === undefined || rate === undefined ? 'Unavailable' : `${usd(gpuPowerW * 24 / 1000 * rate)}/day`}</p></div>
+                    </div>
+                    <p className="mt-1 text-[10px] text-ink-500">{rig.country ?? 'Country unknown'} · {rig.gpuEnergyObservedHours?.toFixed(2) ?? '0.00'} h of measured GPU power</p>
+                    {t.gpus.length > 1 ? <p className="mt-1 text-[10px] text-ink-500">{t.gpus.map((card) => `GPU ${card.index}: ${card.temperatureC ?? '—'}°C, ${card.powerW ?? '—'} W`).join(' · ')}</p> : null}
+                    {temperatureHistory.length > 1 || powerHistory.length > 1 ? <div className="mt-2 grid grid-cols-2 gap-2">
+                      <div>{temperatureHistory.length > 1 ? <Sparkline values={temperatureHistory} color={AMBER} height={32} /> : null}<p className="text-[10px] text-ink-500">Hottest GPU · °C</p></div>
+                      <div>{powerHistory.length > 1 ? <Sparkline values={powerHistory} color={VIOLET} height={32} /> : null}<p className="text-[10px] text-ink-500">All GPUs · W</p></div>
+                    </div> : null}
 
                     <div className="mt-3 space-y-2.5">
                       <FreeBar

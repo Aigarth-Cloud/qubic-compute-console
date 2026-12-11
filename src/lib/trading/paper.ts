@@ -1,7 +1,7 @@
 import { sizePaperPosition, type SymbolFilters } from './risk';
 import type { TradingSignal } from './store';
 
-export type SourcePolicy = 'official' | 'reconstructed';
+export type SourcePolicy = 'official' | 'reconstructed' | 'polymarket';
 export interface PaperPosition {
   id: string; signalId: string; direction: 'LONG' | 'SHORT'; entryAt: number; exitAt: number;
   quantity: number; entryPrice: number; stopPrice: number; margin: number; entryFee: number;
@@ -101,14 +101,22 @@ export function advancePaper(previous: PaperAccount, input: PaperInput): PaperSt
   if (signal.targetAt !== entryAt + 3_600_000) return reject('invalid forecast window');
   if (a.sourcePolicy === 'official' && !signal.verified) return reject('official prediction proof unavailable');
   if (a.sourcePolicy === 'reconstructed' && (signal.source !== 'https://report.qubic.tools/v1/btc' || signal.decision !== 'Prospectively observed reconstructed call')) return reject('reconstructed source unavailable or inconsistent');
+  if (a.sourcePolicy === 'polymarket' && (!signal.source.startsWith('https://gamma-api.polymarket.com/events?slug=') || !signal.decision.startsWith('Polymarket hourly call'))) return reject('Polymarket hourly source unavailable or inconsistent');
   if (a.dayStartEquity - equity >= 3 || a.peakEquity - equity >= 10) return reject('risk cutoff');
   const entryPrice = round(input.mark * (1 + side(signal.direction) * SLIPPAGE_RATE));
   const stopPrice = round(entryPrice * (1 - side(signal.direction) * 0.005));
   const fundingRate = Number.isFinite(input.fundingRate) && Math.abs(input.fundingRate ?? 0) <= 0.01 ? input.fundingRate : undefined;
   const fundingAt = input.fundingAt && input.fundingAt > input.now && input.fundingAt <= signal.targetAt ? input.fundingAt : undefined;
+  const positionMargin = round(equity * (a.sourcePolicy === 'polymarket' ? 0.2 : 1));
+  // Polymarket mode is a virtual account. Do not let Binance's live minimum
+  // order size turn a requested 20% paper allocation into a 25%+ allocation.
+  const sizingFilters = a.sourcePolicy === 'polymarket'
+    ? { minQty: '0.000001', stepSize: '0.000001', minNotional: '0.000001' }
+    : input.filters;
   const sized = sizePaperPosition({ equity, available: Math.max(0, a.cash), entry: entryPrice, stop: stopPrice,
-    risk: 0.5, leverage: 2, feeRate: ENTRY_FEE_RATE, slippageRate: SLIPPAGE_RATE + (fundingAt ? Math.abs(fundingRate ?? 0) / 2 : 0), filters: input.filters });
-  if (!sized) return reject('exchange minimum, margin, or 0.5 USDT risk limit cannot be met');
+    risk: a.sourcePolicy === 'polymarket' ? Math.max(positionMargin, equity) : 0.5, maxMargin: positionMargin, leverage: 2, feeRate: ENTRY_FEE_RATE,
+    slippageRate: SLIPPAGE_RATE + (fundingAt ? Math.abs(fundingRate ?? 0) / 2 : 0), filters: sizingFilters });
+  if (!sized) return reject('exchange minimum or 20% paper-position margin cannot be met');
   const entryFee = round(sized.quantity * entryPrice * ENTRY_FEE_RATE);
   a.cash = round(a.cash - entryFee);
   const opened: PaperPosition = { id: `paper:${signal.id}`, signalId: signal.id, direction: signal.direction, entryAt: input.now,

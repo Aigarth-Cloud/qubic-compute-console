@@ -77,7 +77,17 @@ export function runPaperCycle(input: Omit<PaperInput, 'signal' | 'status'>): voi
   try {
     const account = paperFrom(sql);
     const row = sql.prepare("SELECT status FROM trading_account WHERE mode='paper'").get() as { status: PaperInput['status'] };
-    const signalRow = sql.prepare('SELECT * FROM trading_signals WHERE target_at>? AND target_at<=? ORDER BY first_seen_at LIMIT 1').get(input.now, input.now + 3_600_000) as Record<string, unknown> | undefined;
+    const signalRows = sql.prepare('SELECT * FROM trading_signals WHERE target_at>? AND target_at<=? ORDER BY first_seen_at LIMIT 100').all(input.now, input.now + 3_600_000) as Array<Record<string, unknown>>;
+    const signalRow = signalRows.find(candidate => {
+      const id = String(candidate.id);
+      if (account.processed.includes(id)) return false;
+      const source = String(candidate.source);
+      return account.sourcePolicy === 'polymarket'
+        ? source.startsWith('https://gamma-api.polymarket.com/events?slug=')
+        : account.sourcePolicy === 'reconstructed'
+          ? source === 'https://report.qubic.tools/v1/btc'
+          : true;
+    });
     const step = advancePaper(account, { ...input, status: row.status, signal: signalRow ? signalFrom(signalRow) : undefined });
     sql.prepare("UPDATE trading_paper SET data=? WHERE mode='paper'").run(JSON.stringify(step.account));
     if (step.status !== row.status) sql.prepare("UPDATE trading_account SET status=? WHERE mode='paper'").run(step.status);
@@ -100,8 +110,18 @@ export function recordSignal(signal: TradingSignal): boolean {
   if (previous) {
     if (previous.direction !== signal.direction || previous.target_at !== signal.targetAt || previous.published_at !== signal.publishedAt) {
       const conflict = sql.prepare('INSERT OR IGNORE INTO trading_signal_conflicts(id,at,data) VALUES (?,?,?)').run(signal.id, Date.now(), JSON.stringify({ previous, incoming: signal }));
-      tradingFailure(`Reconstructed call changed after first observation: ${signal.id}`);
-      if (conflict.changes) recordTradingEvent('risk', `Reconstructed call ${signal.id} changed; paper entries paused`);
+      const polymarket = signal.source.startsWith('https://gamma-api.polymarket.com/events?slug=');
+      if (polymarket) {
+        const account = paperFrom(sql);
+        if (!account.processed.includes(signal.id) && previous.published_at >= signal.firstSeenAt) {
+          sql.prepare('UPDATE trading_signals SET direction=?,target_at=?,published_at=?,first_seen_at=?,decision=?,raw=? WHERE id=?').run(signal.direction, signal.targetAt, signal.publishedAt, signal.firstSeenAt, signal.decision, signal.raw, signal.id);
+          recordTradingEvent('signal', `Repaired publication timestamp for ${signal.id}`);
+        }
+        if (conflict.changes) recordTradingEvent('signal', `Polymarket probabilities changed for ${signal.id}; keeping the first observed call`);
+      } else {
+        tradingFailure(`Signal changed after first observation: ${signal.id}`);
+        if (conflict.changes) recordTradingEvent('risk', `Signal ${signal.id} changed; paper entries paused`);
+      }
     }
     return false;
   }

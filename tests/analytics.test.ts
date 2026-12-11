@@ -202,4 +202,33 @@ describe('epoch performance', () => {
       revenueUsd: 40,
     });
   });
+
+  it('uses live rental accrual for the current epoch after the spend export ends', () => {
+    const start = Date.UTC(2026, 10, 4, 12);
+    const reports = buildEpochPerformance({
+      snapshots: [],
+      currentEpoch: 242,
+      currentCostUsd: 24.01,
+      currentRevenueUsd: 3,
+      cloreSpendHistory: [{
+        startAt: Date.UTC(2026, 11, 2, 4),
+        endAt: Date.UTC(2026, 11, 4, 4),
+        amountUsd: 3.84,
+      }],
+      sessions: [{
+        id: 1,
+        serverId: 1,
+        status: 'active',
+        label: 'live',
+        type: 'on-demand',
+        currency: 'USD-Blockchain',
+        pricePerDay: 2.85,
+        pricePerDayUsd: 2.85,
+        createdAt: start,
+        termStart: start,
+      }],
+    });
+
+    expect(reports.find((report) => report.epoch === 242)).toMatchObject({ costUsd: 24.01 });
+  });
 });

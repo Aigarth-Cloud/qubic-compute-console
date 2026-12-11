@@ -18,6 +18,8 @@ import {
   MINER_CONFIG_REMOTE_PATH,
   OFFICIAL_MINER_ARCHIVE_URLS,
   PINNED_MINER_BINARY_SHA256,
+  QLI_CLIENT_VERSION,
+  QLI_CLIENT_SHA256,
 } from '@/lib/miner/binary';
 
 describe('standalone miner arguments', () => {
@@ -28,6 +30,19 @@ describe('standalone miner arguments', () => {
     useGpu: true,
     useCpu: true,
   };
+
+  it('prepares a verified QLI client and configures PPS on the same wallet', () => {
+    const qli = { ...base, mode: 'qli' as const };
+    const download = buildDirectBinaryDownloadCommand('qli');
+    expect(download).toContain(QLI_CLIENT_VERSION);
+    expect(download).toContain(QLI_CLIENT_SHA256);
+    expect(download).toContain('direct-download-ok');
+    expect(buildPreflightCommand('qli')).toContain('wps.qubic.li');
+    const launcher = buildLauncherScript(qli);
+    expect(launcher).toContain('"pps":true');
+    expect(launcher).toContain('PWNOUTXYZ');
+    expect(launcher).toContain('appsettings.json.part');
+  });
 
   it('uses the single-dash flags the client binary actually accepts', () => {
     const args = buildSetupArgs(base);
@@ -83,6 +98,13 @@ describe('standalone miner arguments', () => {
     const args = buildSetupArgs({ ...base, threads: 16 });
     const index = args.indexOf('-threads');
     expect(args[index + 1]).toBe('16');
+  });
+
+  it('pins a reserved miner CPU set and selects only its GPU', () => {
+    const reserved = { ...base, gpuCards: '0', cpuAffinity: '0-7', threads: 8 };
+    const args = buildSetupArgs(reserved);
+    expect(args[args.indexOf('-gpu-cards') + 1]).toBe('0');
+    expect(buildLauncherScript(reserved)).toContain("taskset -c '0-7'");
   });
 
   it('omits the GPU flags when the GPU is not used', () => {

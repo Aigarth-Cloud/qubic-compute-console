@@ -125,6 +125,7 @@ export type CancelRentalInput = z.infer<typeof cancelRentalSchema>;
 export const deployMinerSchema = z
   .object({
     orderId: z.coerce.number().int().positive(),
+    network: z.enum(['qubic', 'pearl']).optional().default('qubic'),
     /** Optional: the service generates a unique alias when this is absent. */
     alias: workerAliasSchema.optional(),
     mode: z.enum(['pplns', 'solo', 'qli']).default('pplns'),
@@ -137,6 +138,10 @@ export const deployMinerSchema = z
      */
     useCpu: z.boolean().optional(),
     threads: z.coerce.number().int().min(1).max(512).optional(),
+    /** Explicit GPU indices reserved for the miner on a multi-GPU rental. */
+    gpuCards: z.string().regex(/^\d+(,\d+)*$/).max(64).optional(),
+    /** Logical CPU ids reserved for the miner, e.g. 0-15. */
+    cpuAffinity: z.string().regex(/^\d+(?:-\d+)?(?:,\d+(?:-\d+)?)*$/).max(128).optional(),
     forceCpu: z.boolean().default(false),
     /** Force the SSH/SFTP client upload instead of the rental-side download. */
     forceSftp: z.boolean().optional(),
@@ -221,6 +226,7 @@ export const settingsSchema = z
     stopMinerOnExpiry: z.boolean().optional(),
     pinHostKeys: z.boolean().optional(),
     qubicWallet: qubicAddressSchema.optional(),
+    pearlWallet: z.string().trim().regex(/^prl1[a-z0-9]{20,}$/i, 'Pearl addresses normally start with prl1.').optional(),
     /** Provide a new API token; omit to keep the stored one. */
     cloreApiKey: apiKeySchema.optional(),
     provider: externalProviderSchema.optional(),

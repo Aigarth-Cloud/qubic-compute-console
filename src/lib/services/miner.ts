@@ -3,22 +3,28 @@ import { cpuTrainerWarning } from '../engine/cpuTrainer';
 import {
   buildDeployLockCommand,
   buildDeployUnlockCommand,
+  buildDirectBinaryDownloadCommand,
   buildStartCommand,
   buildStopCommand,
   deployBinaryMiner,
   inspectMinerProcess,
   MINER_LAUNCHER_REMOTE_PATH,
+  MINER_BINARY_REMOTE_PATH,
+  QLI_BINARY_REMOTE_PATH,
   prepareLocalAssets,
   readMinerMode,
   tailMinerLog,
   stopMinerProcess,
   writeLauncherScript,
+  deployPearlMiner,
   type BinaryMinerOptions,
 } from '../miner/binary';
 import { describeMode } from '../miner/mode';
+import { collectTelemetry } from '../miner/telemetry';
 import { pushEvent, mutateState, readState } from '../store';
 import {
   SshSession,
+  shellQuote,
   pinnedHostKey,
   probeHostKey,
   replacePinnedHostKey,
@@ -166,6 +172,44 @@ export async function deployMinerToRental(
     const runtime: 'docker' | 'binary' =
       environment.dockerPresent && environment.gpuRuntimeAvailable ? 'docker' : 'binary';
 
+    if (input.gpuCards || input.cpuAffinity) {
+      if (runtime !== 'binary' || input.mode === 'qli' || input.network === 'pearl') {
+        throw new MinerError('Explicit GPU and CPU reservations currently require the standalone Jetski miner.', 400);
+      }
+      if (input.gpuCards) {
+        if (input.useGpu !== true) throw new MinerError('Select GPU mining when reserving miner GPU indices.', 400);
+        const cards = input.gpuCards.split(',').map(Number);
+        if (new Set(cards).size !== cards.length || cards.some((card) => card >= environment.gpus.length)) {
+          throw new MinerError(`GPU reservation must name distinct indices from 0 to ${environment.gpus.length - 1}.`, 400);
+        }
+      }
+      if (input.cpuAffinity) {
+        if (input.useCpu !== true || !input.threads) {
+          throw new MinerError('CPU reservation requires CPU mining and an explicit mining thread count.', 400);
+        }
+        const cpus = input.cpuAffinity.split(',').flatMap((part) => {
+          const [first, last = first] = part.split('-').map(Number);
+          if (last < first || last - first >= environment.cpuCount) {
+            throw new MinerError('CPU affinity range is outside this rental.', 400);
+          }
+          return Array.from({ length: last - first + 1 }, (_, offset) => first + offset);
+        });
+        if (cpus.length === 0 || cpus.length > environment.cpuCount || new Set(cpus).size !== cpus.length ||
+            cpus.some((cpu) => cpu >= environment.cpuCount)) {
+          throw new MinerError('CPU affinity must name distinct logical CPUs available on the rental.', 400);
+        }
+        if (input.threads && input.threads > cpus.length) {
+          throw new MinerError('Mining thread count cannot exceed the reserved CPU affinity.', 400);
+        }
+        const available = await ssh.exec(`command -v taskset >/dev/null 2>&1 && taskset -c ${shellQuote(input.cpuAffinity)} true`);
+        if (available.code !== 0) throw new MinerError('This rental cannot apply the requested CPU affinity with taskset.', 409);
+        const reading = await collectTelemetry(ssh);
+        if (reading?.cpu?.limitCores && input.threads && input.threads * 2 > reading.cpu.limitCores) {
+          throw new MinerError('The container CPU quota is too small to reserve half its cores for mining and half for jobs.', 409);
+        }
+      }
+    }
+
     if (runtime === 'binary' && environment.dockerPresent) {
       warnings.push(
         'The machine has Docker but no NVIDIA container runtime, so the GPU cannot be passed into a container. ' +
@@ -175,10 +219,11 @@ export async function deployMinerToRental(
 
     // Omitted backend flags use the operator's saved default. Explicit flags
     // remain available for a one-off deployment from an API client.
-    let useGpu = input.useGpu ?? settings.miningMode === 'cpu-gpu';
+    const network = input.network ?? 'qubic';
+    let useGpu = network === 'pearl' ? true : input.useGpu ?? settings.miningMode === 'cpu-gpu';
     // `null` means the operator did not choose: the console decides from what
     // the machine actually supports.
-    let useCpu: boolean | null = input.useCpu ?? null;
+    let useCpu: boolean | null = network === 'pearl' ? false : input.useCpu ?? null;
 
     // A GPU the CUDA trainer cannot use is worse than no GPU at all: passing
     // it through would fail inside the container and could take the whole
@@ -215,7 +260,7 @@ export async function deployMinerToRental(
     // trainer carries roughly two thirds of the pool's hash rate - so turn it
     // on whenever the machine's CPU supports it, unless the operator
     // explicitly turned it off.
-    if (useCpu === null) {
+    if (network === 'qubic' && useCpu === null) {
       if (environment.avx512 || environment.avx2) {
         useCpu = true;
         warnings.push(
@@ -248,7 +293,8 @@ export async function deployMinerToRental(
       );
     }
 
-    const wallet = readState().settings.qubicWallet as string;
+    const wallet = network === 'pearl' ? settings.pearlWallet : settings.qubicWallet;
+    if (!wallet) throw new MinerError(network === 'pearl' ? 'Save a Pearl PRL address before deploying.' : 'Save a QUBIC wallet before deploying.', 400);
 
     // Another deployment for this rental may have started while this one was
     // connecting and reading the machine. Two miners on one box fight over the
@@ -274,15 +320,18 @@ export async function deployMinerToRental(
     const worker: Worker = {
       id: existing?.id ?? `w_${input.orderId}_${Date.now().toString(36)}`,
       orderId: input.orderId,
+      network,
       alias,
       containerName,
-      image: runtime === 'binary' ? 'standalone binary (jetskipool/miner@digest)' : existing?.image ?? '',
+      image: network === 'pearl' ? 'standalone Pearl JETSKI-Miner' : runtime === 'binary' ? 'standalone binary (jetskipool/miner@digest)' : existing?.image ?? '',
       runtime,
       status: 'deploying',
       mode: input.mode,
       useGpu,
       useCpu: cpuEnabled,
       threads: input.threads,
+      gpuCards: input.gpuCards,
+      cpuAffinity: input.cpuAffinity,
       deployedAt: Date.now(),
       lastCheckedAt: Date.now(),
       containerUp: false,
@@ -320,6 +369,9 @@ export async function deployMinerToRental(
     let result: { ok: boolean; message: string; logs?: string };
     try {
       if (runtime === 'binary') {
+        if (network === 'pearl') {
+          result = await deployPearlMiner(ssh, { alias, wallet });
+        } else {
         const binaryOptions: BinaryMinerOptions = {
           alias,
           wallet,
@@ -328,7 +380,8 @@ export async function deployMinerToRental(
           useCpu: cpuEnabled,
           threads: input.threads,
           gpuVersion: 'CUDA',
-          gpuCards: 'all',
+          gpuCards: input.gpuCards ?? 'all',
+          cpuAffinity: input.cpuAffinity,
           forceSftp: input.forceSftp,
           // Keep the CPU trainer from starving `sshd` and the autossh tunnel
           // that keeps the rental reachable.
@@ -351,6 +404,7 @@ export async function deployMinerToRental(
               workerId: worker.id,
             });
           }
+        }
         }
       } else {
         result = await deployMiner(ssh, {
@@ -615,6 +669,9 @@ export async function performWorkerAction(
           );
         }
         const target = mode ?? (worker.mode === 'solo' ? 'pplns' : worker.mode === 'pplns' ? 'solo' : 'qli');
+        if (target === 'qli' && (worker.gpuCards || worker.cpuAffinity)) {
+          throw new MinerError('This miner has reserved GPUs or CPUs. QLI mode has not been verified to preserve that split.', 409);
+        }
         const wallet = settings.qubicWallet;
         if (!wallet) {
           throw new MinerError(
@@ -650,7 +707,8 @@ export async function performWorkerAction(
           useCpu: worker.useCpu,
           threads: worker.threads,
           gpuVersion: 'CUDA',
-          gpuCards: 'all',
+          gpuCards: worker.gpuCards ?? 'all',
+          cpuAffinity: worker.cpuAffinity,
           nice: 5,
         });
 
@@ -668,6 +726,17 @@ export async function performWorkerAction(
         }
 
         try {
+          const binaryPath = target === 'qli' ? QLI_BINARY_REMOTE_PATH : MINER_BINARY_REMOTE_PATH;
+          const available = await ssh.exec(`test -x ${shellQuote(binaryPath)}`);
+          if (available.code !== 0) {
+            const downloaded = await ssh.exec(buildDirectBinaryDownloadCommand(target), 240_000);
+            if (downloaded.code !== 0 || !downloaded.stdout.includes('direct-download-ok')) {
+              throw new MinerError(
+                `Could not prepare the ${describeMode(target)} client: ${(downloaded.stderr || downloaded.stdout).trim().slice(0, 300)}`,
+                502,
+              );
+            }
+          }
           // The upload renames into place, so the launcher that is running at
           // this moment keeps reading the old file until it is stopped below.
           await ssh.uploadFile(launcherPath, MINER_LAUNCHER_REMOTE_PATH, 0o755);
@@ -767,7 +836,8 @@ export async function performWorkerAction(
           useCpu: true,
           threads: worker.threads,
           gpuVersion: 'CUDA',
-          gpuCards: 'all',
+          gpuCards: worker.gpuCards ?? 'all',
+          cpuAffinity: worker.cpuAffinity,
           nice: 5,
         });
         const lock = await ssh.exec(buildDeployLockCommand());

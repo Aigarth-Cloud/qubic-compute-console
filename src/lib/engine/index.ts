@@ -21,8 +21,8 @@ import {
   parseMinerLogs,
   tailLogs,
 } from '../miner/deploy';
-import { inspectMinerProcess, stopMinerProcess, tailMinerLog } from '../miner/binary';
-import { collectTelemetry, appendTelemetrySample, telemetrySample } from '../miner/telemetry';
+import { inspectMinerProcess, readMinerMode, stopMinerProcess, tailMinerLog } from '../miner/binary';
+import { collectTelemetry, appendTelemetrySample, telemetrySample, gpuEnergyInterval } from '../miner/telemetry';
 import { describeMode, detectModeFromLogLines, type MinerMode } from '../miner/mode';
 import {
   allocateWalletQubic,
@@ -253,6 +253,7 @@ class MonitoringEngine {
     // 6. Per-worker checks.
     const workers = readState().workers;
     for (const worker of workers) {
+      if (worker.network === 'pearl') continue;
       const session = readState().sessions.find((s) => s.id === worker.orderId);
       if (!session) continue;
       if (session.status !== 'active') continue;
@@ -636,6 +637,7 @@ class MonitoringEngine {
     try {
       const result = await deployMinerToRental({
         orderId,
+        network: 'qubic',
         mode: 'pplns',
         useCpu: undefined,
         forceCpu: false,
@@ -857,6 +859,7 @@ class MonitoringEngine {
      * the wrong key.
      */
     let observedMode: MinerMode | undefined;
+    let qliRate: number | undefined;
 
     // --- container state over SSH ---------------------------------
     if (session.ssh) {
@@ -883,7 +886,12 @@ class MonitoringEngine {
           logs = status.exists ? await tailLogs(sessionRef, worker.containerName, 120) : '';
         }
         const parsed = parseMinerLogs(logs, MAX_LOG_LINES);
-        observedMode = detectModeFromLogLines(parsed);
+        qliRate = [...parsed].reverse().find((line) => line.hashRate !== undefined)?.hashRate;
+        // QLI also prints SHARES:, so a counter alone would mislabel it as
+        // Jetski PPLNS. The running client's config names the pool directly.
+        observedMode = isBinary
+          ? await readMinerMode(sessionRef)
+          : detectModeFromLogLines(parsed);
 
         // One more command on the session that is already open: what the
         // machine is doing with its CPU, its memory and its GPUs right now.
@@ -908,13 +916,18 @@ class MonitoringEngine {
           // A failed reading keeps the last good one, so the page can show
           // how old the numbers are instead of blanking them out.
           if (telemetry) {
+            const sample = telemetrySample(telemetry);
+            const previous = target.telemetryHistory?.at(-1);
+            const interval = gpuEnergyInterval(previous, sample);
+            target.gpuEnergyKwh = (target.gpuEnergyKwh ?? 0) + interval.kwh;
+            target.gpuEnergyObservedHours = (target.gpuEnergyObservedHours ?? 0) + interval.hours;
             target.telemetry = telemetry;
             // One more point on the rig's trend line. A single reading cannot
             // tell a working rig from one that has quietly stopped, and the
             // history is bounded so it cannot grow without limit.
             target.telemetryHistory = appendTelemetrySample(
               target.telemetryHistory,
-              telemetrySample(telemetry),
+              sample,
             );
           }
           if (latestHash?.hashRate) {
@@ -964,7 +977,27 @@ class MonitoringEngine {
     }
 
     // --- pool confirmation -----------------------------------------
-    if (wallet) {
+    if ((observedMode ?? worker.mode) === 'qli') {
+      // QLI has no public rig feed equivalent to Jetski's rig file. A measured
+      // rate proves local work, while pool acceptance and rewards stay unknown.
+      mutateState((state) => {
+        const target = state.workers.find((w) => w.id === worker.id);
+        if (!target) return;
+        target.lastPoolSeen = undefined;
+        target.poolSol = undefined;
+        target.solPerHour = undefined;
+        target.solPerHourAvg = undefined;
+        target.qubicEarned = undefined;
+        if (qliRate !== undefined) target.hashRate = qliRate;
+        target.activityConfirmed = Boolean(target.containerUp && qliRate !== undefined && qliRate > 0);
+        if (target.activityConfirmed) {
+          target.lastActivityAt = Date.now();
+          target.status = 'running';
+        } else if (target.containerUp) {
+          target.status = 'starting';
+        }
+      });
+    } else if (wallet) {
       try {
         const rigFile = await jetski.getRigFile(wallet);
         const activity = JetskiClient.readRigActivity(

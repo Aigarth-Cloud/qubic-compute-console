@@ -43,6 +43,9 @@ export const MINER_REMOTE_DIR = '/root/jetski';
 /** The uploaded client binary. */
 export const MINER_BINARY_REMOTE_PATH = `${MINER_REMOTE_DIR}/qubjetski-Client`;
 export const QLI_BINARY_REMOTE_PATH = `${MINER_REMOTE_DIR}/qli-Client`;
+/** Official Linux x64 release and binary digest published by QLI. */
+export const QLI_CLIENT_VERSION = '3.14.1.0';
+export const QLI_CLIENT_SHA256 = '0dec7a0789d70ce226abac202940414396e0a07f2e34da7a1f9920cdc72bbce0';
 
 /** The uploaded launcher script that keeps the client running. */
 export const MINER_LAUNCHER_REMOTE_PATH = `${MINER_REMOTE_DIR}/run-miner.sh`;
@@ -59,6 +62,12 @@ export const MINER_CONFIG_REMOTE_PATH = `${MINER_REMOTE_DIR}/appsettings.json`;
 
 /** Captured stdout and stderr of the client. */
 export const MINER_LOG_REMOTE_PATH = `${MINER_REMOTE_DIR}/miner.log`;
+export const PEARL_MINER_REMOTE_DIR = '/root/pearl';
+export const PEARL_MINER_BINARY_REMOTE_PATH = `${PEARL_MINER_REMOTE_DIR}/JETSKI-Miner`;
+export const PEARL_MINER_LOG_REMOTE_PATH = `${PEARL_MINER_REMOTE_DIR}/miner.log`;
+export const PEARL_MINER_PID_REMOTE_PATH = `${PEARL_MINER_REMOTE_DIR}/miner.pid`;
+export const PEARL_MINER_ARCHIVE_URL = 'https://github.com/jtskxx/JETSKI-Miner/releases/download/0.0.26/JETSKI-Miner-Linux-0.0.26.tar.gz';
+export const PEARL_POOL_ENDPOINT = 'pearlski.jetskipool.ai:6970';
 
 /** PID of the launcher. */
 export const MINER_PID_REMOTE_PATH = `${MINER_REMOTE_DIR}/miner.pid`;
@@ -124,10 +133,32 @@ export interface BinaryMinerOptions {
   gpuVersion?: 'CUDA' | 'AMD';
   /** Which cards to use, e.g. `all`. */
   gpuCards?: string;
+  /** Logical CPUs reserved for mining, checked against the rental before upload. */
+  cpuAffinity?: string;
   /** Niceness for the client, so it does not starve the SSH daemon. */
   nice?: number;
   /** Skip the rental-side CDN download and use the SSH/SFTP fallback. */
   forceSftp?: boolean;
+}
+
+export interface PearlMinerOptions { alias: string; wallet: string }
+
+export async function deployPearlMiner(session: SshSession, options: PearlMinerOptions): Promise<{ ok: boolean; message: string; logs?: string }> {
+  const dir = shellQuote(PEARL_MINER_REMOTE_DIR);
+  const archive = shellQuote(`${PEARL_MINER_REMOTE_DIR}/JETSKI-Miner.tar.gz`);
+  const binary = shellQuote(PEARL_MINER_BINARY_REMOTE_PATH);
+  const log = shellQuote(PEARL_MINER_LOG_REMOTE_PATH);
+  const pid = shellQuote(PEARL_MINER_PID_REMOTE_PATH);
+  const alias = shellQuote(options.alias);
+  const wallet = shellQuote(options.wallet);
+  const url = shellQuote(PEARL_MINER_ARCHIVE_URL);
+  const endpoint = shellQuote(PEARL_POOL_ENDPOINT);
+  const setup = await session.exec(`set -eu; mkdir -p ${dir}; (command -v curl >/dev/null 2>&1 && curl -fsSL --max-time 180 -o ${archive} ${url}) || wget -q --timeout=180 -O ${archive} ${url}; tar -xzf ${archive} -C ${dir}; found=$(find ${dir} -type f -name JETSKI-Miner | head -1); test -n "$found"; if [ "$found" != ${binary} ]; then cp "$found" ${binary}; fi; chmod 755 ${binary}; test -s ${binary}`, 240_000);
+  if (setup.code !== 0) return { ok: false, message: `Pearl miner download/setup failed: ${(setup.stderr || setup.stdout).trim()}` };
+  const launch = await session.exec(`pkill -x JETSKI-Miner 2>/dev/null || true; rm -f ${pid}; setsid nohup sh -c 'while true; do ${binary} -a pearlhash -u ${wallet} -p ${endpoint} -w ${alias} >> ${log} 2>&1; code=$?; echo "[qrc-watchdog] Pearl miner exited with code $code; restarting in 10s" >> ${log}; sleep 10; done' >/dev/null 2>&1 & echo $! > ${pid}; sleep 2; test -s ${pid}; kill -0 $(cat ${pid}) 2>/dev/null`, 30_000);
+  if (launch.code !== 0) return { ok: false, message: `Pearl miner failed to start: ${(launch.stderr || launch.stdout).trim()}` };
+  const logs = await session.exec(`tail -40 ${log} 2>/dev/null || true`, 15_000);
+  return { ok: true, message: `Pearl miner deployed to ${PEARL_POOL_ENDPOINT}.`, logs: logs.stdout };
 }
 
 /**
@@ -208,6 +239,7 @@ export function buildLauncherScript(options: BinaryMinerOptions): string {
   const setup = buildSetupArgs(options).map(shellQuote).join(' ');
   const start = buildStartArgs().map(shellQuote).join(' ');
   const nice = typeof options.nice === 'number' ? `nice -n ${options.nice} ` : '';
+  const affinity = options.cpuAffinity ? `taskset -c ${shellQuote(options.cpuAffinity)} ` : '';
   const log = shellQuote(MINER_LOG_REMOTE_PATH);
 
   return [
@@ -229,7 +261,7 @@ export function buildLauncherScript(options: BinaryMinerOptions): string {
     `  rm -f ${shellQuote(MINER_CONFIG_REMOTE_PATH)}`,
     `  ${shellQuote(MINER_BINARY_REMOTE_PATH)} ${setup} >> ${log} 2>&1`,
     `  echo '[qrc-launcher] starting mining' >> ${log}`,
-    `  ${nice}${shellQuote(MINER_BINARY_REMOTE_PATH)} ${start}`,
+    `  ${affinity}${nice}${shellQuote(MINER_BINARY_REMOTE_PATH)} ${start}`,
     '  code=$?',
     `  printf '[qrc-watchdog] miner exited with code %s; restarting in 10s\\n' "$code" >> ${log}`,
     '  sleep 10',
@@ -242,6 +274,7 @@ export function buildLauncherScript(options: BinaryMinerOptions): string {
  * `-start`/`-pplns` flags. */
 export function buildQliLauncherScript(options: BinaryMinerOptions): string {
   const config = shellQuote(MINER_CONFIG_REMOTE_PATH);
+  const stagedConfig = shellQuote(`${MINER_CONFIG_REMOTE_PATH}.part`);
   const log = shellQuote(MINER_LOG_REMOTE_PATH);
   const binary = shellQuote(QLI_BINARY_REMOTE_PATH);
   const configJson = JSON.stringify({
@@ -262,7 +295,7 @@ export function buildQliLauncherScript(options: BinaryMinerOptions): string {
     '#!/bin/sh',
     `cd ${shellQuote(MINER_REMOTE_DIR)} || exit 1`,
     'while true; do',
-    `  printf '%s\\n' ${shellQuote(configJson)} > ${config}`,
+    `  printf '%s\\n' ${shellQuote(configJson)} > ${stagedConfig} && mv -f ${stagedConfig} ${config}`,
     `  ${binary} >> ${log} 2>&1`,
     '  code=$?',
     `  printf '[qrc-watchdog] QLI exited with code %s; restarting in 10s\\n' "$code" >> ${log}`,
@@ -292,7 +325,7 @@ export function buildQliLauncherScript(options: BinaryMinerOptions): string {
 export function buildStartCommand(): string {
   const prepare = [
     `mkdir -p ${shellQuote(MINER_REMOTE_DIR)}`,
-    `chmod 755 ${shellQuote(MINER_BINARY_REMOTE_PATH)} ${shellQuote(MINER_LAUNCHER_REMOTE_PATH)}`,
+    `chmod 755 ${shellQuote(MINER_LAUNCHER_REMOTE_PATH)}`,
     `: > ${shellQuote(MINER_LOG_REMOTE_PATH)}`,
   ].join(' && ');
 
@@ -400,9 +433,10 @@ export function buildDeployUnlockCommand(): string {
  * client's point of view, and both end in a miner that registers and never
  * hashes.
  */
-export function buildPreflightCommand(): string {
+export function buildPreflightCommand(mode: BinaryMinerOptions['mode'] = 'pplns'): string {
+  const hosts = mode === 'qli' ? ['github.com', 'wps.qubic.li'] : MINER_DOWNLOAD_HOSTS;
   return [
-    `for h in ${MINER_DOWNLOAD_HOSTS.join(' ')}; do`,
+    `for h in ${hosts.join(' ')}; do`,
     '  ip=$(getent ahostsv4 "$h" 2>/dev/null | head -1 | cut -d" " -f1)',
     '  if timeout 8 bash -c "exec 3<>/dev/tcp/$h/443" 2>/dev/null; then t=open; else t=closed; fi',
     '  echo "$h dns=${ip:-none} tcp443=$t"',
@@ -458,18 +492,24 @@ export function buildDirectBinaryDownloadCommand(mode: BinaryMinerOptions['mode'
 
 export function buildDirectQliDownloadCommand(): string {
   const archive = shellQuote(`${MINER_REMOTE_DIR}/.qli.tar.gz.part`);
-  const binary = shellQuote(QLI_BINARY_REMOTE_PATH);
+  const binary = shellQuote(`${QLI_BINARY_REMOTE_PATH}.download`);
+  const finalPath = shellQuote(QLI_BINARY_REMOTE_PATH);
+  const url = shellQuote(`https://github.com/qubic-li/client/releases/download/v${QLI_CLIENT_VERSION}/qli-Client-${QLI_CLIENT_VERSION}-Linux-x64.tar.gz`);
   return [
     'set -eu',
+    `mkdir -p ${shellQuote(MINER_REMOTE_DIR)}`,
     `rm -f ${archive} ${binary}`,
-    `ver=$(curl -fsSLI -o /dev/null -w '%{url_effective}' https://github.com/qubic-li/client/releases/latest | sed 's#.*/v##')`,
-    `curl --fail --location --retry 2 --connect-timeout 20 --max-time 180 -o ${archive} "https://github.com/qubic-li/client/releases/download/v$ver/qli-Client-$ver-Linux-x64.tar.gz"`,
+    `if command -v curl >/dev/null 2>&1; then curl --fail --location --retry 2 --connect-timeout 20 --max-time 180 -o ${archive} ${url}; elif command -v wget >/dev/null 2>&1; then timeout 180s wget --tries=3 --timeout=20 --read-timeout=180 --no-verbose --output-document=${archive} ${url}; else echo 'curl and wget unavailable' >&2; exit 20; fi`,
     `member=$(tar -tzf ${archive} | awk '\$0 ~ /(^|\\/)qli-Client$/ { print; exit }')`,
     `test -n "$member"`,
     `tar -xOzf ${archive} "$member" > ${binary}`,
+    `test -s ${binary}`,
+    `actual=$(sha256sum ${binary} | awk '{print $1}')`,
+    `test "$actual" = ${shellQuote(QLI_CLIENT_SHA256)} || { echo "QLI binary hash mismatch: $actual" >&2; exit 24; }`,
     `chmod 755 ${binary}`,
+    `mv -f ${binary} ${finalPath}`,
     `rm -f ${archive}`,
-    'echo qli-direct-download-ok',
+    'echo direct-download-ok',
   ].join('; ');
 }
 
@@ -513,7 +553,7 @@ export async function deployBinaryMiner(
   session: SshSession,
   input: BinaryDeployInput,
 ): Promise<BinaryDeployResult> {
-  const preflight = await runPreflight(session);
+  const preflight = await runPreflight(session, input.mode);
 
   const failed = preflight.filter((line) => /tcp443=closed/.test(line));
   const poolUnavailable = failed.filter((line) =>
@@ -567,12 +607,19 @@ export async function deployBinaryMiner(
     // wire, so it is worth checking whether the machine can expand it again.
     //
     // The launcher is a few hundred bytes, so it is never worth compressing.
-    const direct = input.forceSftp
+    const direct = input.forceSftp && input.mode !== 'qli'
       ? { code: 1, stdout: '', stderr: 'SSH/SFTP fallback requested.' }
       : await session.exec(buildDirectBinaryDownloadCommand(input.mode), DIRECT_DOWNLOAD_TIMEOUT_MS);
     if (direct.code === 0 && direct.stdout.includes('direct-download-ok')) {
       transferMethod = 'direct';
     } else {
+      if (input.mode === 'qli') {
+        return {
+          ok: false,
+          message: `Could not download the QLI client: ${(direct.stderr || direct.stdout).trim().slice(0, 300)}`,
+          preflight,
+        };
+      }
       // Keep the old path as a safe fallback for hosts without curl/tar, or
       // while an official release is being rotated. It is still compressed.
       const gunzip = await session.exec('command -v gunzip 2>/dev/null || true');
@@ -672,8 +719,8 @@ export async function deployBinaryMiner(
 }
 
 /** Check that the hosts the client needs are reachable. */
-export async function runPreflight(session: SshSession): Promise<string[]> {
-  const result = await session.exec(buildPreflightCommand());
+export async function runPreflight(session: SshSession, mode: BinaryMinerOptions['mode'] = 'pplns'): Promise<string[]> {
+  const result = await session.exec(buildPreflightCommand(mode));
   return result.stdout
     .split('\n')
     .map((line) => line.trim())

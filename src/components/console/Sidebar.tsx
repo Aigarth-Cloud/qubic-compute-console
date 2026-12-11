@@ -37,7 +37,7 @@ const CORE_LINKS: NavLink[] = [
   { href: '/workers', label: 'Workers', icon: 'cpu' },
   { href: '/telemetry', label: 'Telemetry', icon: 'activity' },
   { href: '/neural-observatory', label: 'Neural Observatory', icon: 'activity', badge: 'LIVE' },
-  { href: '/trading', label: 'BPP9000 Trading', icon: 'analytics', badge: 'PAPER' },
+  { href: '/trading', label: 'BPP9000 Trading', icon: 'analytics', badge: 'LIVE' },
   { href: '/settings?view=basic', label: 'Settings', icon: 'settings' },
 ];
 
