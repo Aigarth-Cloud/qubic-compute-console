@@ -8,6 +8,7 @@ import { createPortal } from 'react-dom';
 import { apiFetch } from '@/lib/client/api';
 import { Icon, type IconName } from '@/components/icons';
 import { QubicLogo } from '@/components/QubicLogo';
+import { CoreSupportCard } from '@/components/console/CoreSupportCard';
 
 /**
  * The console's left rail.
@@ -197,6 +198,11 @@ export function Sidebar({ onNavigate, collapsed = false, onToggleCollapsed }: Si
           })}
         </ul>
       </nav>
+
+      {process.env.NEXT_PUBLIC_QRC_SURFACE !== 'advanced' &&
+        process.env.NEXT_PUBLIC_QRC_SURFACE !== 'reastudio' ? (
+          <CoreSupportCard collapsed={collapsed} onExpand={onToggleCollapsed} />
+        ) : null}
 
       {onToggleCollapsed ? (
         <div className="border-t border-ink-800 pt-3">
