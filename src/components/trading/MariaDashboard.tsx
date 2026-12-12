@@ -15,14 +15,14 @@ type DashboardData = MariaTicket & {
   confidence: MariaConfidence | null;
 };
 
-const hourLabel = (value: number) => new Date(value).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'UTC', hour12: false });
+const hourLabel = (value: number) => new Date(value).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
 const price = (value: number | null | undefined) => value == null ? '—' : `$${value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const duration = (ms: number) => {
   const seconds = Math.max(0, Math.ceil(ms / 1000));
   return `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
 };
 
-function SignalChart({ candles, history, selected, currentHour, onSelect }: { candles: MariaCandle[]; history: MariaHistoryCall[]; selected: number | null; currentHour: number; onSelect: (hour: number) => void }) {
+function SignalChart({ candles, history, selected, currentHour, timeZoneLabel, onSelect }: { candles: MariaCandle[]; history: MariaHistoryCall[]; selected: number | null; currentHour: number; timeZoneLabel: string; onSelect: (hour: number) => void }) {
   const container = useRef<HTMLDivElement>(null);
   const touchStart = useRef<number | null>(null);
   const [width, setWidth] = useState(700);
@@ -61,14 +61,14 @@ function SignalChart({ candles, history, selected, currentHour, onSelect }: { ca
         const active = selected === row.hour;
         const current = currentHour === row.hour;
         const marked = call?.side === 'up' || call?.side === 'down';
-        return <g key={row.hour} onClick={() => onSelect(row.hour)} className="cursor-pointer" tabIndex={0} role="button" aria-label={`${hourLabel(row.hour)} UTC candle. ${call ? `${call.side.toUpperCase()} call, ${call.hit === null ? 'pending' : call.hit ? 'hit' : 'miss'}` : 'no sealed call'}`} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onSelect(row.hour); } }}>
-          <title>{`${hourLabel(row.hour)} UTC · open ${price(row.open)} · close ${price(row.close)}${call ? ` · Maria ${call.side.toUpperCase()} · ${call.hit === null ? 'pending' : call.hit ? 'HIT' : 'MISS'}` : ''}`}</title>
+        return <g key={row.hour} onClick={() => onSelect(row.hour)} className="cursor-pointer" tabIndex={0} role="button" aria-label={`${hourLabel(row.hour)} ${timeZoneLabel} candle. ${call ? `${call.side.toUpperCase()} call, ${call.hit === null ? 'pending' : call.hit ? 'hit' : 'miss'}` : 'no sealed call'}`} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onSelect(row.hour); } }}>
+          <title>{`${hourLabel(row.hour)} ${timeZoneLabel} · open ${price(row.open)} · close ${price(row.close)}${call ? ` · Maria ${call.side.toUpperCase()} · ${call.hit === null ? 'pending' : call.hit ? 'HIT' : 'MISS'}` : ''}`}</title>
           {current && <g><rect className="maria-live-band" x={x - spacing / 2 + 1} y="2" width={spacing - 2} height="283" rx="6" fill="#f5b13d" fillOpacity=".13" stroke="#f5b13d" strokeWidth="2"/><text x={x} y="27" fill="#ffd48b" fontSize="9" fontWeight="800" textAnchor="middle">NOW</text></g>}
           {active && !current && <rect x={x - spacing / 2 + 1} y="2" width={spacing - 2} height="283" rx="6" fill="rgb(var(--accent-500))" opacity=".14"/>}
           <line x1={x} x2={x} y1={y(row.high)} y2={y(row.low)} stroke={color} strokeWidth="2"/>
           <rect x={x - candleWidth / 2} y={bodyTop} width={candleWidth} height={bodyHeight} rx="2" fill={color}/>
           {marked && <g><rect x={x - Math.min(15, spacing * .44)} y="244" width={Math.min(30, spacing * .88)} height="19" rx="5" fill={call.hit === null ? '#d7a34a' : call.hit ? '#2fd4a3' : '#f26c79'}/><text x={x} y="258" fill="#071019" fontSize="12" fontWeight="800" textAnchor="middle">{call.side === 'up' ? '↑' : '↓'}{call.hit === null ? '·' : call.hit ? '✓' : '×'}</text></g>}
-          {(index % Math.max(1, Math.ceil(rows.length / (width < 480 ? 5 : 8))) === 0 || current) && <text x={x} y="281" textAnchor="middle" fill="rgb(var(--ink-400))" fontSize="10">{new Date(row.hour).toLocaleString(undefined, { day: 'numeric', hour: '2-digit', timeZone: 'UTC', hour12: false })}</text>}
+          {(index % Math.max(1, Math.ceil(rows.length / (width < 480 ? 5 : 8))) === 0 || current) && <text x={x} y="281" textAnchor="middle" fill="rgb(var(--ink-400))" fontSize="10">{new Date(row.hour).toLocaleString(undefined, { day: 'numeric', hour: '2-digit', hour12: false })}</text>}
           <rect x={x - spacing / 2} y="0" width={spacing} height="285" fill="transparent"/>
         </g>;
       })}
@@ -84,7 +84,9 @@ export function MariaDashboard() {
   const [now, setNow] = useState(() => Date.now());
   const [orderError, setOrderError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [timeZoneLabel, setTimeZoneLabel] = useState('local time');
   useEffect(() => { const timer = window.setInterval(() => setNow(Date.now()), 1000); return () => window.clearInterval(timer); }, []);
+  useEffect(() => { setTimeZoneLabel(Intl.DateTimeFormat().resolvedOptions().timeZone || 'local time'); }, []);
   const call = data?.call;
   const accuracy = data?.accuracy;
   const confidence = data?.confidence;
@@ -98,7 +100,7 @@ export function MariaDashboard() {
   const submit = async () => {
     if (!canSubmit || !data?.call || !data.ask || !data.tokenId) return;
     const maxSpendUsd = Math.floor(data.stakeCap * 100) / 100;
-    const confirmed = window.confirm(`Place one REAL Polymarket ${data.call.side.toUpperCase()} order?\n\nHour: ${hourLabel(data.call.hour)} UTC\nMaximum spend: ${price(maxSpendUsd)} pUSD, including fees\nMaximum price: ${data.ask.toFixed(3)} pUSD per share\nMarket: ${data.marketSlug}\n\nThis uses your wallet funds. Confirm this specific hourly order.`);
+    const confirmed = window.confirm(`Place one REAL Polymarket ${data.call.side.toUpperCase()} order?\n\nHour: ${hourLabel(data.call.hour)} ${timeZoneLabel}\nMaximum spend: ${price(maxSpendUsd)} pUSD, including fees\nMaximum price: ${data.ask.toFixed(3)} pUSD per share\nMarket: ${data.marketSlug}\n\nThis uses your wallet funds. Confirm this specific hourly order.`);
     if (!confirmed) return;
     setSubmitting(true);
     setOrderError('');
@@ -110,12 +112,12 @@ export function MariaDashboard() {
   };
 
   return <div className="space-y-5">
-    <PageHeader title="BPP9000 / Maria" subtitle={advanced ? 'One sealed BTC call each hour · inspect the result · confirm any real order' : 'One sealed BTC call each hour · inspect the result · Core view is read-only'}/>
+    <PageHeader title="BPP9000 / Maria" subtitle={advanced ? `One sealed BTC call each hour · times in ${timeZoneLabel} · confirm any real order` : `One sealed BTC call each hour · times in ${timeZoneLabel} · Core view is read-only`}/>
     {loading && !data ? <div className="flex min-h-80 items-center justify-center"><Spinner/></div> : error && !data ? <div className="rounded-2xl border border-danger-500/40 bg-danger-500/10 p-6 text-danger-400">Maria is unavailable: {error}</div> : data && <>
       <section className={`grid gap-4 ${advanced ? 'lg:grid-cols-[minmax(0,1fr)_340px]' : ''}`}>
         <div className="overflow-hidden rounded-2xl border border-ink-700 bg-gradient-to-br from-ink-900 via-ink-900 to-ink-850 p-5 sm:p-7">
           <div className="flex flex-wrap items-start justify-between gap-4">
-            <div><p className="text-xs font-semibold uppercase tracking-[.2em] text-accent-300">Current sealed call</p><p className="mt-2 text-sm text-ink-400">{call ? `${hourLabel(call.hour)}–${hourLabel(call.hour + 3_600_000)} UTC` : 'Waiting for this hour’s seal'}</p></div>
+            <div><p className="text-xs font-semibold uppercase tracking-[.2em] text-accent-300">Current sealed call</p><p className="mt-2 text-sm text-ink-400">{call ? `${hourLabel(call.hour)}–${hourLabel(call.hour + 3_600_000)} ${timeZoneLabel}` : 'Waiting for this hour’s seal'}</p></div>
             <div className="rounded-full border border-ink-700 px-3 py-1.5 text-xs text-ink-300">{refreshing ? 'Syncing…' : `Updated ${new Date(data.observedAt).toLocaleTimeString()}`}</div>
           </div>
           <div className="mt-7 flex flex-wrap items-end justify-between gap-5">
@@ -125,7 +127,7 @@ export function MariaDashboard() {
           <p className="mt-5 max-w-2xl text-sm leading-relaxed text-ink-300">{call?.side === 'up' ? 'Maria predicts BTC will close this hour above its opening price.' : call?.side === 'down' ? 'Maria predicts BTC will close this hour below its opening price.' : call?.side === 'skip' ? 'Maria skipped this hour. There is no direction to score or trade.' : 'The next prediction will appear after Qubic Church seals this hour.'} {call?.side !== 'skip' && currentCandle ? `BTC is ${currentCandle.close >= currentCandle.open ? 'above' : 'below'} its opening price so far; the final result is known after the hour closes.` : ''}</p>
           <div className="mt-4 rounded-xl border border-ink-700 bg-ink-950/40 px-4 py-3"><div className="flex flex-wrap items-center gap-2"><span className="text-xs font-semibold uppercase tracking-widest text-ink-400">Signal confidence</span><span className={`rounded-full px-2.5 py-1 text-xs font-bold uppercase ${confidence?.level === 'high' ? 'bg-mint-500/15 text-mint-300' : confidence?.level === 'medium' ? 'bg-amber-500/15 text-amber-400' : 'bg-ink-700 text-ink-300'}`}>{confidence?.level ?? 'Unavailable'}</span></div><p className="mt-2 text-xs leading-relaxed text-ink-400">{confidence ? `Chosen model: ${confidence.modelHits}/${confidence.modelChecked} recent calls right. Colony ${confidence.colonyAgree ? 'agrees' : 'differs'} (${confidence.colonyShare.toFixed(1)}% voted ${call?.side?.toUpperCase()}). This is a source-based heuristic, not a win probability.` : 'The source did not publish enough matching model evidence to rate this call.'}</p></div>
           <div className="mt-7 grid gap-3 border-t border-ink-700 pt-5 sm:grid-cols-3">
-            <div><p className="text-xs text-ink-400">Seal time</p><p className="mt-1 font-medium text-ink-100">{call ? new Date(call.sealedAt).toLocaleTimeString(undefined, { timeZone: 'UTC', hour12: false }) + ' UTC' : '—'}</p></div>
+            <div><p className="text-xs text-ink-400">Seal time</p><p className="mt-1 font-medium text-ink-100">{call ? `${new Date(call.sealedAt).toLocaleTimeString(undefined, { hour12: false })} ${timeZoneLabel}` : '—'}</p></div>
             <div><p className="text-xs text-ink-400">Qubic epoch</p><p className="mt-1 font-medium text-ink-100">{call?.epoch ?? '—'}</p></div>
             <div><p className="text-xs text-ink-400">Seal record</p><p className="mt-1 font-mono text-xs text-ink-300">{call ? `${call.seal.slice(0, 12)}…${call.seal.slice(-8)}` : '—'}</p></div>
           </div>
@@ -149,19 +151,19 @@ export function MariaDashboard() {
       </section>
 
       <section className="rounded-2xl border border-ink-700 bg-ink-900 p-4 sm:p-6">
-        <div className="mb-5 flex flex-wrap items-end justify-between gap-3"><div><h2 className="text-xl font-semibold text-ink-100">See each call on BTC’s candle</h2><p className="mt-1 text-sm text-ink-400">BTC/USDT spot · hourly UTC · arrow = prediction · ✓/× = final result</p></div><div className="flex items-center gap-4 text-xs text-ink-400"><span><i className="mr-1.5 inline-block h-2.5 w-2.5 rounded-full bg-amber-400"/>Current hour</span><span><i className="mr-1.5 inline-block h-2.5 w-2.5 rounded-full bg-mint-400"/>Hit</span><span><i className="mr-1.5 inline-block h-2.5 w-2.5 rounded-full bg-danger-400"/>Miss</span></div></div>
-        <SignalChart candles={data.candles} history={data.history} selected={selected?.hour ?? null} currentHour={Math.floor(now / 3_600_000) * 3_600_000} onSelect={setSelectedHour}/>
+        <div className="mb-5 flex flex-wrap items-end justify-between gap-3"><div><h2 className="text-xl font-semibold text-ink-100">See each call on BTC’s candle</h2><p className="mt-1 text-sm text-ink-400">BTC/USDT spot · hourly · times in {timeZoneLabel} · arrow = prediction · ✓/× = final result</p></div><div className="flex items-center gap-4 text-xs text-ink-400"><span><i className="mr-1.5 inline-block h-2.5 w-2.5 rounded-full bg-amber-400"/>Current hour</span><span><i className="mr-1.5 inline-block h-2.5 w-2.5 rounded-full bg-mint-400"/>Hit</span><span><i className="mr-1.5 inline-block h-2.5 w-2.5 rounded-full bg-danger-400"/>Miss</span></div></div>
+        <SignalChart candles={data.candles} history={data.history} selected={selected?.hour ?? null} currentHour={Math.floor(now / 3_600_000) * 3_600_000} timeZoneLabel={timeZoneLabel} onSelect={setSelectedHour}/>
         <div aria-live="polite" className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-ink-850 px-4 py-3 text-sm">
-          {selected ? <><div><span className="font-semibold text-ink-100">{hourLabel(selected.hour)} UTC</span><span className={`ml-3 font-bold ${selected.side === 'up' ? 'text-mint-300' : selected.side === 'down' ? 'text-danger-400' : 'text-ink-400'}`}>{selected.side.toUpperCase()}</span><span className={`ml-2 rounded-full px-2 py-0.5 text-xs font-semibold ${selected.hit === null ? 'bg-amber-500/15 text-amber-400' : selected.hit ? 'bg-mint-500/15 text-mint-300' : 'bg-danger-500/15 text-danger-400'}`}>{selected.side === 'skip' ? 'NO CALL' : selected.hit === null ? 'PENDING' : selected.hit ? 'HIT' : 'MISS'}</span></div><div className="text-ink-400">{price(selected.open)} → {price(selected.close)}{selected.went && ` · BTC ${selected.went.toUpperCase()}`}</div></> : <span className="text-ink-400">Select a candle or a recent call for details.</span>}
+          {selected ? <><div><span className="font-semibold text-ink-100">{hourLabel(selected.hour)} {timeZoneLabel}</span><span className={`ml-3 font-bold ${selected.side === 'up' ? 'text-mint-300' : selected.side === 'down' ? 'text-danger-400' : 'text-ink-400'}`}>{selected.side.toUpperCase()}</span><span className={`ml-2 rounded-full px-2 py-0.5 text-xs font-semibold ${selected.hit === null ? 'bg-amber-500/15 text-amber-400' : selected.hit ? 'bg-mint-500/15 text-mint-300' : 'bg-danger-500/15 text-danger-400'}`}>{selected.side === 'skip' ? 'NO CALL' : selected.hit === null ? 'PENDING' : selected.hit ? 'HIT' : 'MISS'}</span></div><div className="text-ink-400">{price(selected.open)} → {price(selected.close)}{selected.went && ` · BTC ${selected.went.toUpperCase()}`}</div></> : <span className="text-ink-400">Select a candle or a recent call for details.</span>}
         </div>
-        {selected && <p className="mt-3 text-sm leading-relaxed text-ink-300">At {new Date(selected.sealedAt).toLocaleTimeString(undefined, { timeZone: 'UTC', hour12: false })} UTC, Maria {selected.side === 'skip' ? 'made no call' : `called ${selected.side.toUpperCase()}`} for the {hourLabel(selected.hour)} UTC candle. {selected.side === 'skip' ? 'This hour does not count toward accuracy.' : selected.hit === null ? 'The hour has not been scored yet.' : `BTC ${selected.went === 'up' ? 'closed above' : 'closed below'} its open${selected.open != null && selected.close != null ? ` (${price(selected.open)} → ${price(selected.close)})` : selectedCandle ? ` (${price(selectedCandle.open)} → ${price(selectedCandle.close)})` : ''}, so the call ${selected.hit ? 'HIT' : 'MISSED'}.`}</p>}
+        {selected && <p className="mt-3 text-sm leading-relaxed text-ink-300">At {new Date(selected.sealedAt).toLocaleTimeString(undefined, { hour12: false })} {timeZoneLabel}, Maria {selected.side === 'skip' ? 'made no call' : `called ${selected.side.toUpperCase()}`} for the {hourLabel(selected.hour)} {timeZoneLabel} candle. {selected.side === 'skip' ? 'This hour does not count toward accuracy.' : selected.hit === null ? 'The hour has not been scored yet.' : `BTC ${selected.went === 'up' ? 'closed above' : 'closed below'} its open${selected.open != null && selected.close != null ? ` (${price(selected.open)} → ${price(selected.close)})` : selectedCandle ? ` (${price(selectedCandle.open)} → ${price(selectedCandle.close)})` : ''}, so the call ${selected.hit ? 'HIT' : 'MISSED'}.`}</p>}
       </section>
 
 
       <section className="rounded-2xl border border-ink-700 bg-ink-900 p-4 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-xl font-semibold text-ink-100">Recent sealed calls</h2><p className="mt-1 text-xs text-ink-400">Qubic Church scored record · training hours 1–24 excluded · skips and pending excluded</p></div><a href="https://qubic.church/bpp9000/maria" target="_blank" rel="noopener noreferrer" className="text-sm text-accent-300 underline">Qubic Church source ↗</a></div>
         <div className="mt-4 grid gap-2 sm:grid-cols-3"><div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3"><p className="text-xs text-ink-400">Scored accuracy</p><p className="mt-1 text-2xl font-bold text-ink-100">{accuracy?.checked ? `${accuracy.rate.toFixed(1)}%` : '—'}</p><p className="text-xs text-ink-300">{accuracy ? `${accuracy.hits} right / ${accuracy.checked} checked` : 'Source score unavailable'}</p></div><div className="rounded-xl border border-ink-800 bg-ink-850 p-3"><p className="text-xs text-ink-400">Last 24 hours</p><p className="mt-1 text-2xl font-bold text-ink-100">{accuracy?.last24Checked ? `${(accuracy.last24Hits / accuracy.last24Checked * 100).toFixed(1)}%` : '—'}</p><p className="text-xs text-ink-300">{accuracy ? `${accuracy.last24Hits} right / ${accuracy.last24Checked} checked` : 'Source score unavailable'}</p></div><div className="rounded-xl border border-ink-800 bg-ink-850 p-3"><p className="text-xs text-ink-400">Training · not scored</p><p className="mt-1 text-2xl font-bold text-ink-100">{training.length ? `${(trainingHits / training.length * 100).toFixed(1)}%` : '—'}</p><p className="text-xs text-ink-300">{trainingHits} right / {training.length} checked</p></div></div>
-        <div className="mt-4 flex gap-2 overflow-x-auto pb-2">{data.history.slice(0, 30).map(item => <button key={item.hour} type="button" onClick={() => setSelectedHour(item.hour)} className={`min-w-[116px] flex-none rounded-xl border p-3 text-left transition duration-200 hover:-translate-y-0.5 hover:border-accent-500 motion-reduce:transform-none ${selected?.hour === item.hour ? 'border-accent-500 bg-accent-500/10' : 'border-ink-800 bg-ink-850'}`}><span className="block text-xs text-ink-400">{hourLabel(item.hour)} UTC</span><span className={`mt-2 block text-lg font-bold ${item.side === 'up' ? 'text-mint-300' : item.side === 'down' ? 'text-danger-400' : 'text-ink-400'}`}>{item.side === 'up' ? '↑ UP' : item.side === 'down' ? '↓ DOWN' : 'SKIP'}</span><span className={`mt-1 block text-xs font-semibold ${item.hit === null ? 'text-amber-400' : item.hit ? 'text-mint-300' : 'text-danger-400'}`}>{item.side === 'skip' ? 'NO CALL' : item.hit === null ? 'PENDING' : item.hit ? 'HIT' : 'MISS'}</span></button>)}</div>
+        <div className="mt-4 flex gap-2 overflow-x-auto pb-2">{data.history.slice(0, 30).map(item => <button key={item.hour} type="button" onClick={() => setSelectedHour(item.hour)} className={`min-w-[116px] flex-none rounded-xl border p-3 text-left transition duration-200 hover:-translate-y-0.5 hover:border-accent-500 motion-reduce:transform-none ${selected?.hour === item.hour ? 'border-accent-500 bg-accent-500/10' : 'border-ink-800 bg-ink-850'}`}><span className="block text-xs text-ink-400">{hourLabel(item.hour)} {timeZoneLabel}</span><span className={`mt-2 block text-lg font-bold ${item.side === 'up' ? 'text-mint-300' : item.side === 'down' ? 'text-danger-400' : 'text-ink-400'}`}>{item.side === 'up' ? '↑ UP' : item.side === 'down' ? '↓ DOWN' : 'SKIP'}</span><span className={`mt-1 block text-xs font-semibold ${item.hit === null ? 'text-amber-400' : item.hit ? 'text-mint-300' : 'text-danger-400'}`}>{item.side === 'skip' ? 'NO CALL' : item.hit === null ? 'PENDING' : item.hit ? 'HIT' : 'MISS'}</span></button>)}</div>
         <p className="mt-4 text-xs text-ink-500">Hit/miss is Qubic Church’s BTC spot result for the sealed hour. A Polymarket contract can settle differently on very small moves. {advanced ? 'The ticket requires your confirmation each hour; no order is automatic.' : 'Core is read-only and cannot place orders.'}</p>
       </section>
     </>}

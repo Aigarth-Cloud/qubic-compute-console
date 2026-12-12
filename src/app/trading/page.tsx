@@ -23,9 +23,9 @@ function Candles({ candles }: { candles: TradingState['candles'] }) {
     <div className="mb-3 flex gap-2 text-xs">{[24, 48, 72].map(n => <button type="button" key={n} onClick={() => setCount(n)} className={`rounded-lg border px-3 py-1 ${count === n ? 'border-accent-500 text-accent-400' : 'border-ink-700 text-ink-400'}`}>{n}h</button>)}</div>
     <svg viewBox="0 0 900 260" role="img" aria-label="Hourly BTCUSDT candlesticks" className="w-full rounded-lg bg-ink-950/40">
       {[0, 1, 2, 3, 4].map(i => <g key={i}><line x1="0" x2="900" y1={20 + i * 55} y2={20 + i * 55} stroke="#334155" opacity=".5"/><text x="5" y={17 + i * 55} fill="#94a3b8" fontSize="10">{(high - (high-low)*i/4).toFixed(0)}</text></g>)}
-      {rows.map((c, i) => { const x = 65 + i * 825 / rows.length, color = c.close >= c.open ? '#34d399' : '#fb7185'; const top = y(Math.max(c.open, c.close)); return <g key={c.at}><title>{new Date(c.at).toISOString()} O {c.open} H {c.high} L {c.low} C {c.close}</title><line x1={x} x2={x} y1={y(c.high)} y2={y(c.low)} stroke={color} strokeWidth="2"/><rect x={x-3} y={top} width="6" height={Math.max(2, Math.abs(y(c.open)-y(c.close)))} fill={color}/></g>; })}
+      {rows.map((c, i) => { const x = 65 + i * 825 / rows.length, color = c.close >= c.open ? '#34d399' : '#fb7185'; const top = y(Math.max(c.open, c.close)); return <g key={c.at}><title>{new Date(c.at).toLocaleString()} O {c.open} H {c.high} L {c.low} C {c.close}</title><line x1={x} x2={x} y1={y(c.high)} y2={y(c.low)} stroke={color} strokeWidth="2"/><rect x={x-3} y={top} width="6" height={Math.max(2, Math.abs(y(c.open)-y(c.close)))} fill={color}/></g>; })}
     </svg>
-    <p className="mt-2 text-xs text-ink-500">Binance USDⓈ-M hourly candles · UTC · no trades or prediction overlays while signals are unverified</p>
+    <p className="mt-2 text-xs text-ink-500">Binance USDⓈ-M hourly candles · your local time · no trades or prediction overlays while signals are unverified</p>
   </div>;
 }
 
