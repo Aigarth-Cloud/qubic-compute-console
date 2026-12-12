@@ -45,7 +45,6 @@ type Range = (typeof RANGES)[number];
 /** Chart colours come from CSS variables, so they follow the theme. */
 const ACCENT = 'rgb(var(--chart-accent))';
 const MINT = 'rgb(var(--chart-revenue))';
-const AMBER = 'rgb(var(--amber-500))';
 
 /** At most this many points are drawn, so a long window stays readable. */
 const MAX_POINTS = 60;
@@ -355,7 +354,6 @@ function QubicDashboardPage() {
   const windowPct = windowStart > 0 ? (windowChange / windowStart) * 100 : 0;
 
   const dailyUsd = totals.revenueUsdPerDayPoolBasis;
-  const dailyQubic = qubicPrice > 0 ? dailyUsd / qubicPrice : 0;
   const currentEpoch = analytics.data?.epochs?.find((epoch) => epoch.current);
 
   /** What the engine wants the operator to look at. */
@@ -485,7 +483,7 @@ function QubicDashboardPage() {
       ) : null}
 
       {/* The headline numbers. */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
         <StatCard
           label="Total balance"
           icon="wallet"
@@ -529,24 +527,6 @@ function QubicDashboardPage() {
                 values={knownWorkers.map((worker) => worker.hashRate ?? 0)}
                 color={MINT}
               />
-            ) : undefined
-          }
-        />
-        <StatCard
-          label="Est. daily earnings"
-          icon="earnings"
-          tone="amber"
-          value={usd(dailyUsd)}
-          delta={
-            dailyQubic > 0 ? (
-              <span className="text-ink-400">≈ {compact(dailyQubic)} QUBIC</span>
-            ) : undefined
-          }
-          deltaTone="neutral"
-          footnote="the pool's rate for the running epoch"
-          chart={
-            rateSeries.length > 1 ? (
-              <Sparkline values={rateSeries} color={AMBER} fill />
             ) : undefined
           }
         />
