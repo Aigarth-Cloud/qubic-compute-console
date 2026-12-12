@@ -5,7 +5,7 @@ const hour = Date.UTC(2026, 11, 10, 19);
 const now = hour + 90_000;
 const row = { hour: hour / 1000, side: 'up', sealedAt: new Date(hour + 70_000).toISOString(), seal: 'a'.repeat(64), epoch: 243 };
 const feed = (current: unknown) => ({ ok: true, chain: { ok: true }, hours: [current] });
-const market = { slug: `btc-updown-1h-${hour / 1000}`, active: true, closed: false, acceptingOrders: true,
+const market = { slug: `btc-updown-1h-${hour / 1000}`, active: true, closed: false, acceptingOrders: true, negRisk: false,
   endDate: new Date(hour + 3_600_000).toISOString(), outcomes: '["Up","Down"]', clobTokenIds: JSON.stringify(['1'.repeat(70), '2'.repeat(70)]), orderMinSize: 5 };
 
 describe('Maria hourly ticket', () => {
@@ -28,6 +28,7 @@ describe('Maria hourly ticket', () => {
     expect(tooSmall.ready).toBe(false);
     expect(tooSmall.reason).toMatch(/minimum/);
     expect(assessMariaTicket(call, { ...market, endDate: new Date(hour + 2 * 3_600_000).toISOString() }, { price: '0.49' }, now).ready).toBe(false);
+    expect(assessMariaTicket(call, { ...market, negRisk: true }, { price: '0.49' }, now).ready).toBe(false);
     expect(assessMariaTicket(call, market, { price: '0.49' }, hour + 6 * 60_000).ready).toBe(false);
   });
 

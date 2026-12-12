@@ -165,7 +165,7 @@ export function assessMariaTicket(call: MariaCall | null, market: unknown, askRa
   const expectedSlug = `btc-updown-1h-${call.hour / 1000}`;
   const outcomes = strings(market.outcomes), tokens = strings(market.clobTokenIds);
   const index = outcomes?.findIndex(value => value.toLowerCase() === call.side) ?? -1;
-  if (marketSlug !== expectedSlug || market.active !== true || market.closed !== false || market.acceptingOrders !== true || Date.parse(String(market.endDate ?? '')) !== call.hour + HOUR || index < 0 || !tokens?.[index]) {
+  if (marketSlug !== expectedSlug || market.active !== true || market.closed !== false || market.acceptingOrders !== true || market.negRisk !== false || Date.parse(String(market.endDate ?? '')) !== call.hour + HOUR || index < 0 || !tokens?.[index]) {
     return { ...base, reason: 'Polymarket market identity, outcome, or trading state did not match the call' };
   }
   const tokenId = tokens[index];
