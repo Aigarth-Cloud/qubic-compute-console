@@ -65,24 +65,27 @@ function save(sample: MariaEntrySample): void {
 
 let observing: Promise<void> | null = null;
 let lastAttemptAt = 0;
+let skippedHour = -1;
 
 /** A public, read-only observation. It never signs or places an order. */
 export async function observeMariaEntry(): Promise<void> {
   if (observing) return observing;
   const now = Date.now();
   const hour = Math.floor(now / HOUR) * HOUR;
-  if (now >= hour + HOUR - 30_000 || now - lastAttemptAt < 30_000) return;
+  if (now >= hour + HOUR - 30_000 || hour === skippedHour || now - lastAttemptAt < 30_000) return;
   const existing = readMariaEntrySamples(hour);
   if (existing.length && now - existing[existing.length - 1].observedAt < SAMPLE_MS) return;
   lastAttemptAt = now;
   observing = (async () => {
     const feed = await readMariaFeed();
     const call = parseMariaCall(feed, now);
-    if (!call || call.side === 'skip') return;
+    if (!call) return;
+    if (call.side === 'skip') { skippedHour = hour; return; }
     const ticket = await readMariaTicket(now, 50, feed);
     if (!ticket.tokenId || ticket.ask === null || ticket.ask <= 0 || ticket.ask >= 1) return;
     const candles = await readMariaCandles().catch(() => []);
     const candle = candles.find(item => item.hour === hour);
+    if (Date.now() >= hour + HOUR - 30_000) return;
     save({ hour, observedAt: Date.now(), side: call.side, ask: ticket.ask, bid: ticket.bid, askSize: ticket.askSize,
       minShares: ticket.minShares, btcOpen: candle?.open ?? null, btcSpot: candle?.close ?? null });
   })().finally(() => { observing = null; });
