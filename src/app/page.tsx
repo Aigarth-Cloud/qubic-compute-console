@@ -8,6 +8,7 @@ import type { Series } from '@/components/charts';
 import { DeployMinerButton } from '@/components/console/DeployMinerButton';
 import { PageHeader } from '@/components/console/PageHeader';
 import { PageSkeleton } from '@/components/console/PageSkeleton';
+import { CoreSupportCard } from '@/components/console/CoreSupportCard';
 import { StartupStatusBadge } from '@/components/console/RentalStartup';
 import { StatCard } from '@/components/console/StatCard';
 import { Icon } from '@/components/icons';
@@ -464,6 +465,9 @@ function QubicDashboardPage() {
           </span>
         }
       />
+
+      {process.env.NEXT_PUBLIC_QRC_SURFACE !== 'advanced' &&
+        process.env.NEXT_PUBLIC_QRC_SURFACE !== 'reastudio' ? <CoreSupportCard /> : null}
 
       {!data.configured ? (
         <Callout tone="warning" title="Setup is not finished">
