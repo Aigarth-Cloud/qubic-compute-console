@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { PageHeader } from '@/components/console/PageHeader';
+import { MariaPatterns } from '@/components/trading/MariaPatterns';
 import { Spinner } from '@/components/ui';
 import { apiFetch, useApi } from '@/lib/client/api';
 import type { MariaAccuracy, MariaCandle, MariaConfidence, MariaHistoryCall, MariaTicket } from '@/lib/trading/maria';
@@ -158,6 +159,8 @@ export function MariaDashboard() {
         </div>
         {selected && <p className="mt-3 text-sm leading-relaxed text-ink-300">At {new Date(selected.sealedAt).toLocaleTimeString(undefined, { hour12: false })} {timeZoneLabel}, Maria {selected.side === 'skip' ? 'made no call' : `called ${selected.side.toUpperCase()}`} for the {hourLabel(selected.hour)} {timeZoneLabel} candle. {selected.side === 'skip' ? 'This hour does not count toward accuracy.' : selected.hit === null ? 'The hour has not been scored yet.' : `BTC ${selected.went === 'up' ? 'closed above' : 'closed below'} its open${selected.open != null && selected.close != null ? ` (${price(selected.open)} → ${price(selected.close)})` : selectedCandle ? ` (${price(selectedCandle.open)} → ${price(selectedCandle.close)})` : ''}, so the call ${selected.hit ? 'HIT' : 'MISSED'}.`}</p>}
       </section>
+
+      <MariaPatterns history={data.history} epoch={data.call?.epoch ?? data.history[0]?.epoch ?? null} resetAt={accuracy?.resetAt ?? null} sourceChecked={accuracy?.checked ?? null} sourceHits={accuracy?.hits ?? null} timeZone={timeZoneLabel}/>
 
 
       <section className="rounded-2xl border border-ink-700 bg-ink-900 p-4 sm:p-6">
