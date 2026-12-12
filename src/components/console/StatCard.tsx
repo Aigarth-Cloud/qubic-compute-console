@@ -28,6 +28,7 @@ export function StatCard({
   unit,
   icon,
   tone = 'accent',
+  signalDirection,
   delta,
   deltaTone = 'positive',
   chart,
@@ -39,6 +40,8 @@ export function StatCard({
   unit?: ReactNode;
   icon: IconName;
   tone?: StatTone;
+  /** Highlight an active BPP9000 direction across the card. */
+  signalDirection?: 'up' | 'down';
   /** The change, with its own colour. */
   delta?: ReactNode;
   deltaTone?: 'positive' | 'negative' | 'neutral';
@@ -54,7 +57,7 @@ export function StatCard({
   }[deltaTone];
 
   return (
-    <div className="panel flex flex-col justify-between overflow-visible px-4 py-4">
+    <div className={`panel flex flex-col justify-between overflow-visible px-4 py-4 ${signalDirection ? `bpp-signal-${signalDirection}` : ''}`}>
       <div className="flex items-start gap-3">
         <span className={`chip ${CHIP_TONES[tone]}`}>
           <Icon name={icon} size={19} />

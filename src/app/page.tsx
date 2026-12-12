@@ -168,6 +168,8 @@ function QubicDashboardPage() {
     { intervalMs: 15_000 },
   );
   const maria = useApi<MariaDashboardMetric>('/api/trading/maria/summary', { intervalMs: 15_000 });
+  const mariaSide = !maria.error && maria.data?.call?.hour === Math.floor(Date.now() / 3_600_000) * 3_600_000
+    ? maria.data.call.side : null;
   const [range, setRange] = useState<Range>('24h');
   const [refreshingNow, setRefreshingNow] = useState(false);
 
@@ -566,8 +568,11 @@ function QubicDashboardPage() {
           <StatCard
             label="BPP9000 · this hour"
             icon="analytics"
-            tone={maria.data?.call?.side === 'up' ? 'mint' : maria.data?.call?.side === 'down' ? 'danger' : 'amber'}
-            value={maria.error ? 'Unavailable' : maria.data?.call?.hour === Math.floor(Date.now() / 3_600_000) * 3_600_000 ? maria.data.call.side === 'up' ? '↑ UP' : maria.data.call.side === 'down' ? '↓ DOWN' : 'SKIP' : 'Waiting'}
+            tone={mariaSide === 'up' ? 'mint' : mariaSide === 'down' ? 'danger' : 'amber'}
+            signalDirection={mariaSide === 'up' || mariaSide === 'down' ? mariaSide : undefined}
+            value={mariaSide === 'up' || mariaSide === 'down'
+              ? <span className={`inline-flex items-center gap-1.5 ${mariaSide === 'up' ? 'text-mint-400' : 'text-danger-400'}`}><span aria-hidden="true" className={`inline-block ${mariaSide === 'up' ? 'bpp-arrow-up' : 'bpp-arrow-down'}`}>{mariaSide === 'up' ? '↑' : '↓'}</span>{mariaSide.toUpperCase()}</span>
+              : maria.error ? 'Unavailable' : mariaSide === 'skip' ? 'SKIP' : 'Waiting'}
             delta={<><span className="text-lg font-bold text-ink-100">{maria.error || !maria.data?.accuracy?.checked ? '—' : `${maria.data.accuracy.rate.toFixed(1)}%`}</span><span>accuracy · {maria.data?.confidence ? `${maria.data.confidence.level} signal confidence` : 'confidence unavailable'}</span></>}
             deltaTone="neutral"
             footnote={maria.data?.confidence ? `Model ${maria.data.confidence.modelHits}/${maria.data.confidence.modelChecked} recent · ${maria.data.confidence.colonyAgree ? 'colony agrees' : 'colony differs'} · view →` : maria.data?.accuracy ? `${maria.data.accuracy.hits} / ${maria.data.accuracy.checked} scored calls · view chart →` : 'Qubic Church sealed calls · view chart →'}
