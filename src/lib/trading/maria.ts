@@ -1,7 +1,8 @@
 const CHURCH = 'https://qubic.church/api/bpp/ahead';
 const GAMMA = 'https://gamma-api.polymarket.com/events?slug=';
-const CLOB = 'https://clob.polymarket.com/price';
+const CLOB = 'https://clob.polymarket.com/book';
 const HOUR = 3_600_000;
+export const MARIA_ORDER_CLOSE_BUFFER_MS = 30_000;
 
 type RecordValue = Record<string, unknown>;
 const object = (value: unknown): value is RecordValue => !!value && typeof value === 'object' && !Array.isArray(value);
@@ -127,6 +128,9 @@ export interface MariaTicket {
   marketSlug: string | null;
   tokenId: string | null;
   ask: number | null;
+  bid: number | null;
+  askSize: number | null;
+  spread: number | null;
   minShares: number | null;
   stakeCap: number;
   shares: number | null;
@@ -155,11 +159,10 @@ export function parseMariaCall(raw: unknown, now: number): MariaCall | null {
 
 export function assessMariaTicket(call: MariaCall | null, market: unknown, askRaw: unknown, now: number, balance = 50): MariaTicket {
   const slug = call && call.side !== 'skip' ? `btc-updown-1h-${call.hour / 1000}` : null;
-  const base: MariaTicket = { call, marketUrl: slug ? `https://polymarket.com/event/${slug}` : null, marketSlug: slug, tokenId: null, ask: null, minShares: null, stakeCap: Math.max(0, balance * 0.1), shares: null, estimatedCost: null, estimatedFee: null, ready: false, reason: '', observedAt: now };
+  const base: MariaTicket = { call, marketUrl: slug ? `https://polymarket.com/event/${slug}` : null, marketSlug: slug, tokenId: null, ask: null, bid: null, askSize: null, spread: null, minShares: null, stakeCap: Math.max(0, balance * 0.1), shares: null, estimatedCost: null, estimatedFee: null, ready: false, reason: '', observedAt: now };
   if (!call) return { ...base, reason: 'No current-hour sealed call yet' };
   if (call.side === 'skip') return { ...base, reason: 'Maria skipped this hour' };
-  if (now >= call.hour + HOUR) return { ...base, reason: 'This hourly market has ended' };
-  if (now > call.hour + 5 * 60_000) return { ...base, reason: 'The five-minute entry window has passed' };
+  if (now >= call.hour + HOUR - MARIA_ORDER_CLOSE_BUFFER_MS) return { ...base, reason: 'This hourly market is closing or has ended' };
   if (!object(market)) return { ...base, reason: 'Matching Polymarket hourly market unavailable' };
   const marketSlug = String(market.slug ?? '');
   const expectedSlug = `btc-updown-1h-${call.hour / 1000}`;
@@ -171,13 +174,17 @@ export function assessMariaTicket(call: MariaCall | null, market: unknown, askRa
   const tokenId = tokens[index];
   if (!/^\d{20,}$/.test(tokenId)) return { ...base, reason: 'Polymarket outcome token is invalid' };
   const ask = object(askRaw) ? number(askRaw.price) : null;
+  const bid = object(askRaw) ? number(askRaw.bid) : null;
+  const askSize = object(askRaw) ? number(askRaw.size) : null;
   const minShares = number(market.orderMinSize);
-  const details = { ...base, marketUrl: `https://polymarket.com/event/${marketSlug}`, marketSlug, tokenId, ask, minShares };
+  const details = { ...base, marketUrl: `https://polymarket.com/event/${marketSlug}`, marketSlug, tokenId, ask, bid, askSize, spread: ask !== null && bid !== null ? ask - bid : null, minShares };
   if (ask === null || ask <= 0 || ask >= 1 || minShares === null || minShares <= 0) return { ...details, reason: 'Current ask or minimum order size unavailable' };
+  if (askSize !== null && askSize < minShares) return { ...details, reason: 'Best ask does not have enough shares for Polymarket’s minimum order' };
   // Hourly BTC is in Polymarket's "other crypto" fee class. Include the
   // published 1% taker fee formula in the budget, then round down to cents.
   const unitCost = ask + 0.01 * ask * (1 - ask);
   let shares = Math.floor(base.stakeCap / unitCost * 100) / 100;
+  if (askSize !== null) shares = Math.min(shares, Math.floor(askSize * 100) / 100);
   const feeFor = (size: number) => Math.ceil(size * 0.01 * ask * (1 - ask) * 100) / 100;
   const costFor = (size: number) => Math.ceil(size * ask * 100) / 100 + feeFor(size);
   while (shares > 0 && costFor(shares) > base.stakeCap) shares = Math.round((shares - 0.01) * 100) / 100;
@@ -193,15 +200,27 @@ async function json(url: string): Promise<unknown> {
   return response.json();
 }
 
+/** Read the actual buy side from the book; a bid is the price a seller receives. */
+export function parseMariaBook(raw: unknown): { price: number; bid: number | null; size: number } | null {
+  if (!object(raw) || !Array.isArray(raw.asks) || !Array.isArray(raw.bids)) return null;
+  const asks = raw.asks.flatMap(row => object(row) && number(row.price) !== null && number(row.size) !== null ? [{ price: number(row.price)!, size: number(row.size)! }] : [])
+    .filter(row => row.price > 0 && row.price < 1 && row.size > 0).sort((a, b) => a.price - b.price);
+  const bids = raw.bids.flatMap(row => object(row) && number(row.price) !== null ? [number(row.price)!] : [])
+    .filter(price => price > 0 && price < 1).sort((a, b) => b - a);
+  if (!asks.length) return null;
+  const best = asks[0];
+  return { price: best.price, bid: bids[0] ?? null, size: asks.filter(row => row.price === best.price).reduce((sum, row) => sum + row.size, 0) };
+}
+
 export async function readMariaTicket(now = Date.now(), balance = 50, feed?: unknown): Promise<MariaTicket> {
   const call = parseMariaCall(feed ?? await readMariaFeed(), now);
-  if (!call || call.side === 'skip' || now >= call.hour + 5 * 60_000) return assessMariaTicket(call, null, null, now, balance);
+  if (!call || call.side === 'skip' || now >= call.hour + HOUR - MARIA_ORDER_CLOSE_BUFFER_MS) return assessMariaTicket(call, null, null, now, balance);
   const slug = `btc-updown-1h-${call.hour / 1000}`;
   const events = await json(`${GAMMA}${encodeURIComponent(slug)}`);
   const event = Array.isArray(events) ? events.find(object) : null;
   const market = object(event) && Array.isArray(event.markets) ? event.markets.find(object) : null;
   const preliminary = assessMariaTicket(call, market, null, now, balance);
   if (!preliminary.tokenId) return preliminary;
-  const ask = await json(`${CLOB}?token_id=${encodeURIComponent(preliminary.tokenId)}&side=BUY`);
-  return assessMariaTicket(call, market, ask, now, balance);
+  const book = parseMariaBook(await json(`${CLOB}?token_id=${encodeURIComponent(preliminary.tokenId)}`));
+  return assessMariaTicket(call, market, book, now, balance);
 }

@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { PageHeader } from '@/components/console/PageHeader';
 import { PageSkeleton } from '@/components/console/PageSkeleton';
+import { BppTimeZoneSetting } from '@/components/trading/BppTimeZoneSetting';
 import { Icon } from '@/components/icons';
 import {
   Badge,
@@ -539,6 +540,8 @@ export default function SettingsPage() {
           </span>
         }
       />
+
+      <BppTimeZoneSetting />
 
       {loading && !data ? (
         <PageSkeleton header={false} tiles={0} layout="form" side={false} />

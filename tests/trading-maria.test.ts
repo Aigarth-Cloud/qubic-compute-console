@@ -24,12 +24,17 @@ describe('Maria hourly ticket', () => {
     expect(affordable.stakeCap).toBe(5);
     expect(affordable.estimatedCost).toBeLessThanOrEqual(5);
     expect(affordable.tokenId).toBe('1'.repeat(70));
+    const thinBook = assessMariaTicket(call, market, { price: .49, bid: .47, size: 5 }, now);
+    expect(thinBook.ready).toBe(true);
+    expect(thinBook.shares).toBe(5);
+    expect(thinBook.estimatedCost).toBeLessThan(affordable.estimatedCost!);
     const tooSmall = assessMariaTicket(call, market, { price: '0.95' }, now, 40);
     expect(tooSmall.ready).toBe(false);
     expect(tooSmall.reason).toMatch(/minimum/);
     expect(assessMariaTicket(call, { ...market, endDate: new Date(hour + 2 * 3_600_000).toISOString() }, { price: '0.49' }, now).ready).toBe(false);
     expect(assessMariaTicket(call, { ...market, negRisk: true }, { price: '0.49' }, now).ready).toBe(false);
-    expect(assessMariaTicket(call, market, { price: '0.49' }, hour + 6 * 60_000).ready).toBe(false);
+    expect(assessMariaTicket(call, market, { price: '0.49' }, hour + 6 * 60_000).ready).toBe(true);
+    expect(assessMariaTicket(call, market, { price: '0.49' }, hour + 3_600_000 - 30_000).ready).toBe(false);
   });
 
   it('never makes a ticket for a skip call', () => {

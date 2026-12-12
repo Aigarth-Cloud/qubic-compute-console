@@ -7,5 +7,9 @@ export async function register(): Promise<void> {
     engine.start();
     const { startTradingObserver } = await import('./lib/trading/worker');
     startTradingObserver();
+    if (process.env.QRC_SURFACE === 'core' || process.env.QRC_SURFACE === 'advanced') {
+      const { startMariaEntryMonitor } = await import('./lib/trading/mariaEntry');
+      startMariaEntryMonitor();
+    }
   }
 }
