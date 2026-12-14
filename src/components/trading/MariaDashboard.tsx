@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { PageHeader } from '@/components/console/PageHeader';
 import { MariaPatterns } from '@/components/trading/MariaPatterns';
 import { MariaEntryWatch } from '@/components/trading/MariaEntryWatch';
+import { QubicReportComparison } from '@/components/trading/QubicReportComparison';
 import { Spinner } from '@/components/ui';
 import { apiFetch, useApi } from '@/lib/client/api';
 import { formatBppHour, formatBppTime, useBppTimeZone, validTimeZone } from '@/lib/client/bppTimeZone';
@@ -160,6 +161,8 @@ export function MariaDashboard() {
         </div>
         {selected && <p className="mt-3 text-sm leading-relaxed text-ink-300">At {formatBppTime(selected.sealedAt, timeZoneLabel)} {timeZoneLabel}, Maria {selected.side === 'skip' ? 'made no call' : `called ${selected.side.toUpperCase()}`} for the {hourLabel(selected.hour, timeZoneLabel)} {timeZoneLabel} candle. {selected.side === 'skip' ? 'This hour does not count toward accuracy.' : selected.hit === null ? 'The hour has not been scored yet.' : `BTC ${selected.went === 'up' ? 'closed above' : 'closed below'} its open${selected.open != null && selected.close != null ? ` (${price(selected.open)} → ${price(selected.close)})` : selectedCandle ? ` (${price(selectedCandle.open)} → ${price(selectedCandle.close)})` : ''}, so the call ${selected.hit ? 'HIT' : 'MISSED'}.`}</p>}
       </section>
+
+      <QubicReportComparison mariaCall={call ?? null} timeZone={timeZoneLabel}/>
 
       <MariaEntryWatch call={call ?? null} timeZone={timeZoneLabel} advanced={advanced}/>
 
