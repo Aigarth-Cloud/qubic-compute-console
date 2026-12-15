@@ -6,6 +6,7 @@ import { useMemo, useState } from 'react';
 import { BarSpark, Donut, LineChart, Sparkline } from '@/components/charts';
 import type { Series } from '@/components/charts';
 import { DeployMinerButton } from '@/components/console/DeployMinerButton';
+import { CloreDepositControl } from '@/components/console/CloreDepositControl';
 import { PageHeader } from '@/components/console/PageHeader';
 import { PageSkeleton } from '@/components/console/PageSkeleton';
 import { StartupStatusBadge } from '@/components/console/RentalStartup';
@@ -503,6 +504,7 @@ function QubicDashboardPage() {
           label="Combined USD balance"
           icon="chip"
           tone="violet"
+          action={<CloreDepositControl wallets={data.wallets} onRefresh={reload} />}
           value={usdWallet || providerUsdBalances.length > 0 ? usd(combinedUsdBalance) : (cloreBalance?.value ?? '-')}
           unit={undefined}
           delta={<BalanceBreakdown />}

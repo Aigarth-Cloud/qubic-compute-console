@@ -29,6 +29,7 @@ export function StatCard({
   icon,
   tone = 'accent',
   signalDirection,
+  action,
   delta,
   deltaTone = 'positive',
   chart,
@@ -42,6 +43,8 @@ export function StatCard({
   tone?: StatTone;
   /** Highlight an active BPP9000 direction across the card. */
   signalDirection?: 'up' | 'down';
+  /** An optional control in the top corner of the card. */
+  action?: ReactNode;
   /** The change, with its own colour. */
   delta?: ReactNode;
   deltaTone?: 'positive' | 'negative' | 'neutral';
@@ -73,6 +76,7 @@ export function StatCard({
             ) : null}
           </p>
         </div>
+        {action ? <div className="shrink-0">{action}</div> : null}
       </div>
 
       {delta ? (
