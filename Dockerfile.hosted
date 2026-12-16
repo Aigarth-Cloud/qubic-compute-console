@@ -5,7 +5,6 @@ RUN npm ci
 COPY . .
 ENV NEXT_PUBLIC_QRC_HOSTED_VIEW_ONLY=1 NEXT_PUBLIC_QRC_SURFACE=core QRC_HOSTED_VIEW_ONLY=1 QRC_SURFACE=core
 RUN npm run build
-RUN npm prune --omit=dev
 
 FROM node:22-alpine
 WORKDIR /app
