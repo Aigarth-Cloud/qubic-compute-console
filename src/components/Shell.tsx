@@ -85,7 +85,7 @@ export function Shell({ children }: { children: ReactNode }) {
         </div>
 
         <main className="mx-auto w-full max-w-[1560px] flex-1 px-4 pb-14 pt-5 sm:px-6 lg:px-8">
-          {process.env.NEXT_PUBLIC_QRC_SURFACE !== 'advanced' && <CoreUpdateNotice />}
+          {process.env.NEXT_PUBLIC_QRC_SURFACE !== 'advanced' && process.env.NEXT_PUBLIC_QRC_HOSTED_VIEW_ONLY !== '1' && <CoreUpdateNotice />}
           {children}
         </main>
       </div>

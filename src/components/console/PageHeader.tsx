@@ -227,7 +227,7 @@ export function PageHeader({
             />
           ) : null}
           <ThemeSwitcher />
-          <OperatorChip />
+          {process.env.NEXT_PUBLIC_QRC_HOSTED_VIEW_ONLY === '1' ? <span className="rounded-lg border border-accent-500/30 px-2.5 py-1 text-xs font-semibold text-accent-300">VIEW ONLY</span> : <OperatorChip />}
         </div>
         {actions || meta ? (
           <div className="flex flex-wrap items-center justify-end gap-2">

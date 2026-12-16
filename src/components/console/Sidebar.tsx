@@ -41,6 +41,13 @@ const CORE_LINKS: NavLink[] = [
   { href: '/trading', label: 'BPP9000 Trading', icon: 'analytics', badge: 'LIVE' },
   { href: '/settings?view=basic', label: 'Settings', icon: 'settings' },
 ];
+const HOSTED_LINKS: NavLink[] = [
+  { href: '/', label: 'Dashboard', icon: 'home' },
+  { href: '/wallets', label: 'Pool Wallets', icon: 'wallet' },
+  { href: '/marketplace', label: 'Marketplace', icon: 'rig' },
+  { href: '/trading', label: 'BPP9000 Trading', icon: 'analytics', badge: 'LIVE' },
+];
+const HOSTED = process.env.NEXT_PUBLIC_QRC_HOSTED_VIEW_ONLY === '1';
 
 
 /** Where a tooltip sits: beside the rail, at the height of the icon. */
@@ -88,6 +95,7 @@ export function Sidebar({ onNavigate, collapsed = false, onToggleCollapsed }: Si
    * That is worth saying from every page, not only the dashboard.
    */
   useEffect(() => {
+    if (HOSTED) return;
     let cancelled = false;
     apiFetch<{ configured: boolean }>('/api/setup')
       .then((data) => {
@@ -144,7 +152,7 @@ export function Sidebar({ onNavigate, collapsed = false, onToggleCollapsed }: Si
         </span>
       </Link>
 
-      {configured === false ? (
+      {configured === false && !HOSTED ? (
         <Link
           href="/setup"
           onClick={onNavigate}
@@ -162,7 +170,7 @@ export function Sidebar({ onNavigate, collapsed = false, onToggleCollapsed }: Si
 
       <nav className="min-h-0 flex-1 overflow-y-auto">
         <ul className="space-y-0.5">
-          {CORE_LINKS.map((link) => {
+          {(HOSTED ? HOSTED_LINKS : CORE_LINKS).map((link) => {
             const active =
               link.href === '/' ? pathname === '/' : pathname.startsWith(link.href);
             return (
@@ -199,7 +207,7 @@ export function Sidebar({ onNavigate, collapsed = false, onToggleCollapsed }: Si
         </ul>
       </nav>
 
-      {process.env.NEXT_PUBLIC_QRC_SURFACE !== 'advanced' &&
+      {process.env.NEXT_PUBLIC_QRC_SURFACE !== 'advanced' && !HOSTED &&
         process.env.NEXT_PUBLIC_QRC_SURFACE !== 'reastudio' ? (
           <CoreSupportCard collapsed={collapsed} onExpand={onToggleCollapsed} />
         ) : null}

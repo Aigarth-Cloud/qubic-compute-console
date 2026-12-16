@@ -25,6 +25,7 @@ import {
 } from '@/components/ui';
 import { apiFetch, usd, useApi } from '@/lib/client/api';
 import { cpuTrainerLabel } from '@/lib/cpuTrainer';
+import { HostedMarketplace } from '@/components/console/HostedMarketplace';
 import type { MarketplaceEntry, MarketplacePayload, ProviderMarketplaceResult } from '@/lib/types';
 
 /**
@@ -41,6 +42,11 @@ type RentalType = 'on-demand' | 'spot';
 type MarketplaceTab = 'clore' | 'providers';
 
 export default function MarketplacePage() {
+  if (process.env.NEXT_PUBLIC_QRC_HOSTED_VIEW_ONLY === '1') return <HostedMarketplace />;
+  return <LocalMarketplacePage />;
+}
+
+function LocalMarketplacePage() {
   const [search, setSearch] = useState('');
   const [gpu, setGpu] = useState('');
   const [maxPrice, setMaxPrice] = useState('');

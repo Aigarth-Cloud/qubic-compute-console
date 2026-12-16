@@ -1,5 +1,11 @@
 # Aigarth Cloud - Qubic Compute Console
 
+## Core Basic Online (view only)
+
+The hosted view at [console.aigarth.cloud](https://console.aigarth.cloud) uses the same Core Basic dashboard and sidebar. Add any 60-letter QUBIC payout wallet to watch miners already running on Jetski PPLNS or SOLO, including machines rented and configured elsewhere. No Clore token is required. The browser keeps the wallet list and up to 96 recent pool snapshots per wallet; the server fetches public Jetski data without saving a user record.
+
+Optionally connect a Clore token to view account balances and orders. The browser encrypts the token and saved account view with a passphrase in IndexedDB, and sends account reads directly to Clore. The hosted UI and server reject rent, cancel, miner deployment, and trade requests. For those actions, run the local console below.
+
 Rent GPU compute, mine QUBIC, and keep the books on it, from one console that runs on your own machine.
 
 The console rents a machine from the [Clore.ai](https://clore.ai) marketplace, deploys the official Jetski Qubic miner on it over SSH, tracks what the machine costs against what the mining earns, and stops and releases the machine when you ask.

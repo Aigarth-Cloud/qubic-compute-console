@@ -22,7 +22,7 @@ export const GET = withErrorHandling(async (request: Request) => {
   }
 
   // A client without a token can still read the public listing.
-  const client = cloreClient() ?? new CloreClient(null);
+  const client = process.env.QRC_HOSTED_VIEW_ONLY === '1' ? new CloreClient(null) : cloreClient() ?? new CloreClient(null);
 
   try {
     const servers = await fetchMarketplace(client);

@@ -30,6 +30,7 @@ import type { FleetPoint } from '@/lib/analytics';
 import type { DashboardPayload } from '@/lib/types';
 import { minerAction } from '@/lib/manualDeploy';
 import { isEndedRental } from '@/lib/workers';
+import { WalletMonitor } from '@/components/console/WalletMonitor';
 
 /**
  * The dashboard.
@@ -1273,5 +1274,6 @@ function QubicDashboardPage() {
 }
 
 export default function DashboardPage() {
+  if (process.env.NEXT_PUBLIC_QRC_HOSTED_VIEW_ONLY === '1') return <WalletMonitor dashboard />;
   return <QubicDashboardPage />;
 }
