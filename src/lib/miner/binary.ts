@@ -5,6 +5,7 @@ import { shellQuote, type SshSession } from '../ssh/client';
 import { QLI_POOL_ADDRESS } from '../config';
 import { fetchMinerAssets, MINER_ASSET_DIR } from './image';
 import { parseModeFromConfig, parseModeFromLog, type MinerMode } from './mode';
+import { latestPearlRelease, type PearlRelease } from './pearlRelease';
 
 /**
  * The miner as a standalone process.
@@ -66,7 +67,6 @@ export const PEARL_MINER_REMOTE_DIR = '/root/pearl';
 export const PEARL_MINER_BINARY_REMOTE_PATH = `${PEARL_MINER_REMOTE_DIR}/JETSKI-Miner`;
 export const PEARL_MINER_LOG_REMOTE_PATH = `${PEARL_MINER_REMOTE_DIR}/miner.log`;
 export const PEARL_MINER_PID_REMOTE_PATH = `${PEARL_MINER_REMOTE_DIR}/miner.pid`;
-export const PEARL_MINER_ARCHIVE_URL = 'https://github.com/jtskxx/JETSKI-Miner/releases/download/0.0.26/JETSKI-Miner-Linux-0.0.26.tar.gz';
 export const PEARL_POOL_ENDPOINT = 'pearlski.jetskipool.ai:6970';
 
 /** PID of the launcher. */
@@ -143,22 +143,48 @@ export interface BinaryMinerOptions {
 
 export interface PearlMinerOptions { alias: string; wallet: string }
 
-export async function deployPearlMiner(session: SshSession, options: PearlMinerOptions): Promise<{ ok: boolean; message: string; logs?: string }> {
+export function buildPearlInstallCommand(release: PearlRelease): string {
   const dir = shellQuote(PEARL_MINER_REMOTE_DIR);
-  const archive = shellQuote(`${PEARL_MINER_REMOTE_DIR}/JETSKI-Miner.tar.gz`);
+  const archive = shellQuote(`${PEARL_MINER_REMOTE_DIR}/.JETSKI-Miner.tar.gz.part`);
+  const staged = shellQuote(`${PEARL_MINER_BINARY_REMOTE_PATH}.part`);
+  const binary = shellQuote(PEARL_MINER_BINARY_REMOTE_PATH);
+  const url = shellQuote(release.url);
+  const digest = shellQuote(release.sha256);
+  return [
+    'set -eu',
+    `mkdir -p ${dir}`,
+    `command -v tar >/dev/null 2>&1 && command -v sha256sum >/dev/null 2>&1`,
+    `rm -f ${archive} ${staged}`,
+    `if command -v curl >/dev/null 2>&1; then curl --fail --location --retry 2 --connect-timeout 20 --max-time 240 --silent --show-error -o ${archive} ${url}; elif command -v wget >/dev/null 2>&1; then timeout 240s wget --tries=3 --timeout=30 --no-verbose -O ${archive} ${url}; else echo 'curl and wget unavailable' >&2; exit 20; fi`,
+    `actual=$(sha256sum ${archive} | awk '{print $1}')`,
+    `test "$actual" = ${digest} || { echo "official Jetski archive hash mismatch: $actual" >&2; rm -f ${archive}; exit 24; }`,
+    `member=$(tar -tzf ${archive} | awk '$0 ~ /(^|\\/)JETSKI-Miner$/ { print; exit }')`,
+    `test -n "$member" || { echo 'JETSKI-Miner was not found in the official archive' >&2; exit 23; }`,
+    `tar -xOzf ${archive} "$member" > ${staged}`,
+    `test -s ${staged}`,
+    `chmod 755 ${staged}`,
+    `mv -f ${staged} ${binary}`,
+    `rm -f ${archive}`,
+    'echo verified-jetski-install',
+  ].join('; ');
+}
+
+export async function deployPearlMiner(session: SshSession, options: PearlMinerOptions): Promise<{ ok: boolean; message: string; logs?: string }> {
+  const release = await latestPearlRelease();
   const binary = shellQuote(PEARL_MINER_BINARY_REMOTE_PATH);
   const log = shellQuote(PEARL_MINER_LOG_REMOTE_PATH);
   const pid = shellQuote(PEARL_MINER_PID_REMOTE_PATH);
   const alias = shellQuote(options.alias);
   const wallet = shellQuote(options.wallet);
-  const url = shellQuote(PEARL_MINER_ARCHIVE_URL);
   const endpoint = shellQuote(PEARL_POOL_ENDPOINT);
-  const setup = await session.exec(`set -eu; mkdir -p ${dir}; (command -v curl >/dev/null 2>&1 && curl -fsSL --max-time 180 -o ${archive} ${url}) || wget -q --timeout=180 -O ${archive} ${url}; tar -xzf ${archive} -C ${dir}; found=$(find ${dir} -type f -name JETSKI-Miner | head -1); test -n "$found"; if [ "$found" != ${binary} ]; then cp "$found" ${binary}; fi; chmod 755 ${binary}; test -s ${binary}`, 240_000);
-  if (setup.code !== 0) return { ok: false, message: `Pearl miner download/setup failed: ${(setup.stderr || setup.stdout).trim()}` };
+  const setup = await session.exec(buildPearlInstallCommand(release), 300_000);
+  if (setup.code !== 0 || !setup.stdout.includes('verified-jetski-install')) {
+    return { ok: false, message: `Pearl miner download/setup failed: ${(setup.stderr || setup.stdout).trim()}` };
+  }
   const launch = await session.exec(`pkill -x JETSKI-Miner 2>/dev/null || true; rm -f ${pid}; setsid nohup sh -c 'while true; do ${binary} -a pearlhash -u ${wallet} -p ${endpoint} -w ${alias} >> ${log} 2>&1; code=$?; echo "[qrc-watchdog] Pearl miner exited with code $code; restarting in 10s" >> ${log}; sleep 10; done' >/dev/null 2>&1 & echo $! > ${pid}; sleep 2; test -s ${pid}; kill -0 $(cat ${pid}) 2>/dev/null`, 30_000);
   if (launch.code !== 0) return { ok: false, message: `Pearl miner failed to start: ${(launch.stderr || launch.stdout).trim()}` };
   const logs = await session.exec(`tail -40 ${log} 2>/dev/null || true`, 15_000);
-  return { ok: true, message: `Pearl miner deployed to ${PEARL_POOL_ENDPOINT}.`, logs: logs.stdout };
+  return { ok: true, message: `Jetski ${release.version} deployed to ${PEARL_POOL_ENDPOINT} (archive SHA-256 ${release.sha256.slice(0, 12)}…).`, logs: logs.stdout };
 }
 
 /**
