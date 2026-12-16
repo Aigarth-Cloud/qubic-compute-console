@@ -45,6 +45,7 @@ export function WalletMonitor({ dashboard = false }: { dashboard?: boolean }) {
     const linked = new URLSearchParams(window.location.search).get('wallet')?.trim().toUpperCase();
     setWallets(valid);
     setSelected(linked && WALLET.test(linked) ? linked : valid[0] || '');
+    if (linked && WALLET.test(linked)) setInput(linked);
   }, []);
 
   useEffect(() => {
