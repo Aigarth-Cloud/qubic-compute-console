@@ -35,14 +35,16 @@ export function WalletMonitor({ dashboard = false }: { dashboard?: boolean }) {
   }, [dashboard]);
 
   useEffect(() => {
+    let valid: string[] = [];
     try {
       const saved = JSON.parse(localStorage.getItem(KEY) || '[]') as unknown;
       if (Array.isArray(saved)) {
-        const valid = saved.filter((value): value is string => typeof value === 'string' && WALLET.test(value)).slice(0, 12);
-        setWallets(valid);
-        setSelected(valid[0] || '');
+        valid = saved.filter((value): value is string => typeof value === 'string' && WALLET.test(value)).slice(0, 12);
       }
     } catch { /* Browser storage can be unavailable. */ }
+    const linked = new URLSearchParams(window.location.search).get('wallet')?.trim().toUpperCase();
+    setWallets(valid);
+    setSelected(linked && WALLET.test(linked) ? linked : valid[0] || '');
   }, []);
 
   useEffect(() => {
