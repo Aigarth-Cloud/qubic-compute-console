@@ -53,7 +53,7 @@ const MAX_POINTS = 60;
 
 interface MariaDashboardMetric {
   call: { hour: number; side: 'up' | 'down' | 'skip' } | null;
-  accuracy: { checked: number; hits: number; rate: number } | null;
+  accuracy: { checked: number; hits: number; rate: number; resetAt: number } | null;
   confidence: { level: 'high' | 'medium' | 'low'; modelHits: number; modelChecked: number; colonyAgree: boolean; colonyShare: number } | null;
   observedAt: number;
 }
@@ -169,6 +169,9 @@ function QubicDashboardPage() {
     { intervalMs: 15_000 },
   );
   const maria = useApi<MariaDashboardMetric>('/api/trading/maria/summary', { intervalMs: 15_000 });
+  const mariaResetAt = maria.data?.accuracy?.resetAt;
+  const mariaTrainingUntil = !maria.error && mariaResetAt && Date.now() >= mariaResetAt && Date.now() < mariaResetAt + 24 * 3_600_000
+    ? mariaResetAt + 24 * 3_600_000 : null;
   const mariaSide = !maria.error && maria.data?.call?.hour === Math.floor(Date.now() / 3_600_000) * 3_600_000
     ? maria.data.call.side : null;
   const [range, setRange] = useState<Range>('24h');
@@ -551,14 +554,14 @@ function QubicDashboardPage() {
           <StatCard
             label="BPP9000 · this hour"
             icon="analytics"
-            tone={mariaSide === 'up' ? 'mint' : mariaSide === 'down' ? 'danger' : 'amber'}
-            signalDirection={mariaSide === 'up' || mariaSide === 'down' ? mariaSide : undefined}
-            value={mariaSide === 'up' || mariaSide === 'down'
+            tone={mariaTrainingUntil ? 'amber' : mariaSide === 'up' ? 'mint' : mariaSide === 'down' ? 'danger' : 'amber'}
+            signalDirection={!mariaTrainingUntil && (mariaSide === 'up' || mariaSide === 'down') ? mariaSide : undefined}
+            value={mariaTrainingUntil ? <span className="text-amber-400">TRAINING</span> : mariaSide === 'up' || mariaSide === 'down'
               ? <span className={`inline-flex items-center gap-1.5 ${mariaSide === 'up' ? 'text-mint-400' : 'text-danger-400'}`}><span aria-hidden="true" className={`inline-block ${mariaSide === 'up' ? 'bpp-arrow-up' : 'bpp-arrow-down'}`}>{mariaSide === 'up' ? '↑' : '↓'}</span>{mariaSide.toUpperCase()}</span>
               : maria.error ? 'Unavailable' : mariaSide === 'skip' ? 'SKIP' : 'Waiting'}
-            delta={<><span className="text-lg font-bold text-ink-100">{maria.error || !maria.data?.accuracy?.checked ? '—' : `${maria.data.accuracy.rate.toFixed(1)}%`}</span><span>accuracy · {maria.data?.confidence ? `${maria.data.confidence.level} signal confidence` : 'confidence unavailable'}</span></>}
+            delta={mariaTrainingUntil ? <span className="font-semibold text-amber-400">Training phase · calls not scored</span> : <><span className="text-lg font-bold text-ink-100">{maria.error || !maria.data?.accuracy?.checked ? '—' : `${maria.data.accuracy.rate.toFixed(1)}%`}</span><span>accuracy · {maria.data?.confidence ? `${maria.data.confidence.level} signal confidence` : 'confidence unavailable'}</span></>}
             deltaTone="neutral"
-            footnote={maria.data?.confidence ? `Model ${maria.data.confidence.modelHits}/${maria.data.confidence.modelChecked} recent · ${maria.data.confidence.colonyAgree ? 'colony agrees' : 'colony differs'} · view →` : maria.data?.accuracy ? `${maria.data.accuracy.hits} / ${maria.data.accuracy.checked} scored calls · view chart →` : 'Qubic Church sealed calls · view chart →'}
+            footnote={mariaTrainingUntil ? `Expected to end ${new Date(mariaTrainingUntil).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' })} · view →` : maria.data?.confidence ? `Model ${maria.data.confidence.modelHits}/${maria.data.confidence.modelChecked} recent · ${maria.data.confidence.colonyAgree ? 'colony agrees' : 'colony differs'} · view →` : maria.data?.accuracy ? `${maria.data.accuracy.hits} / ${maria.data.accuracy.checked} scored calls · view chart →` : 'Qubic Church sealed calls · view chart →'}
           />
         </Link>
       </div>

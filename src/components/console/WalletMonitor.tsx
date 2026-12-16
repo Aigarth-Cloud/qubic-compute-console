@@ -26,7 +26,10 @@ export function WalletMonitor({ dashboard = false }: { dashboard?: boolean }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [history, setHistory] = useState<WalletPoint[]>([]);
-  const [maria, setMaria] = useState<{ call: { side: 'up' | 'down' | 'skip' } | null; accuracy: { rate: number; checked: number } | null } | null>(null);
+  const [maria, setMaria] = useState<{ call: { hour: number; side: 'up' | 'down' | 'skip' } | null; accuracy: { rate: number; checked: number; resetAt: number } | null } | null>(null);
+  const mariaResetAt = maria?.accuracy?.resetAt;
+  const mariaTrainingUntil = mariaResetAt && Date.now() >= mariaResetAt && Date.now() < mariaResetAt + 24 * 3_600_000 ? mariaResetAt + 24 * 3_600_000 : null;
+  const mariaSide = maria?.call?.hour === Math.floor(Date.now() / 3_600_000) * 3_600_000 ? maria.call.side : null;
 
   useEffect(() => {
     if (!dashboard) return;
@@ -105,7 +108,7 @@ export function WalletMonitor({ dashboard = false }: { dashboard?: boolean }) {
   const liveMiners = data?.miners.filter(miner => miner.lastSeen && Date.now() - Date.parse(miner.lastSeen) < 5 * 60_000).length ?? 0;
   return <div className="space-y-5">
     <PageHeader title={dashboard ? 'Core Basic Dashboard' : 'Pool Wallets'} subtitle="Watch miners already running on Jetski PPLNS or SOLO. No Clore token or console deployment required." live={Boolean(data)} actions={dashboard ? <Link href="/wallets" className="rounded-lg border border-accent-500/35 px-3 py-1.5 text-xs font-semibold text-accent-300">Manage wallets →</Link> : null} />
-    {dashboard && <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4"><StatCard label="BPP9000 this hour" value={maria?.call?.side.toUpperCase() ?? 'WAITING'} icon="analytics" tone={maria?.call?.side === 'down' ? 'danger' : 'mint'} signalDirection={maria?.call?.side === 'up' || maria?.call?.side === 'down' ? maria.call.side : undefined} footnote="Maria sealed BTC direction" /><StatCard label="BPP9000 accuracy" value={maria?.accuracy ? `${maria.accuracy.rate.toFixed(0)}%` : '—'} icon="activity" footnote={maria?.accuracy ? `${maria.accuracy.checked} checked calls` : 'Waiting for feed'} /></div>}
+    {dashboard && <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4"><StatCard label="BPP9000 this hour" value={mariaTrainingUntil ? 'TRAINING' : mariaSide?.toUpperCase() ?? 'WAITING'} icon="analytics" tone={mariaTrainingUntil ? 'amber' : mariaSide === 'down' ? 'danger' : mariaSide === 'up' ? 'mint' : 'amber'} signalDirection={!mariaTrainingUntil && (mariaSide === 'up' || mariaSide === 'down') ? mariaSide : undefined} footnote={mariaTrainingUntil ? `Training until ${new Date(mariaTrainingUntil).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' })}` : 'Maria sealed BTC direction'} /><StatCard label="BPP9000 accuracy" value={mariaTrainingUntil ? '—' : maria?.accuracy ? `${maria.accuracy.rate.toFixed(0)}%` : '—'} icon="activity" footnote={mariaTrainingUntil ? 'Training calls are not scored' : maria?.accuracy ? `${maria.accuracy.checked} checked calls` : 'Waiting for feed'} /></div>}
     <div className="panel p-5">
       <div className="flex flex-wrap items-end gap-3">
         <form onSubmit={addWallet} className="flex min-w-0 flex-1 flex-wrap items-end gap-2">
